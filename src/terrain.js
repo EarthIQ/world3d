@@ -75,6 +75,7 @@ export class Terrain {
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = 8;
         const mesh = this.buildChunkMesh(chunk, tex);
+        mesh.userData.chunk = chunk;
         this.group.add(mesh);
         onProgress?.(++done, total);
       });
@@ -201,6 +202,15 @@ export class Terrain {
     attachAtmo(mat);
     this.materials.push(mat);
     return new THREE.Mesh(geo, mat);
+  }
+
+  // Typical valley-floor elevation: the 10th percentile of a sparse sample.
+  floorHeight() {
+    const sample = [];
+    const stride = Math.max(1, Math.floor(this.heights.length / 5000));
+    for (let i = 0; i < this.heights.length; i += stride) sample.push(this.heights[i]);
+    sample.sort((a, b) => a - b);
+    return sample[Math.floor(sample.length * 0.1)];
   }
 
   setTint(color) {

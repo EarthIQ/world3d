@@ -37,7 +37,8 @@ const state = () =>
   });
 
 await page.goto(url, { waitUntil: 'networkidle' });
-await page.waitForSelector('#loading.hidden, #start:not(.disabled)', { state: 'attached', timeout: 60000 });
+await page.click('.scene-card .btn-primary'); // open the default Yosemite scene
+await page.waitForSelector('#start:not(.disabled)', { state: 'attached', timeout: 60000 });
 await page.waitForTimeout(500);
 
 // Lighten the raster load so software rendering ticks fast enough for the
@@ -85,7 +86,7 @@ check('Space flies up', s.pos[1] - before[1] > 10, `+${(s.pos[1] - before[1]).to
 // doesn't reach the page reliably in the slow headless shell)
 const speed0 = s.flySpeed;
 await page.evaluate(() =>
-  document.querySelector('canvas').dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true }))
+  window.__app.renderer.domElement.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true }))
 );
 s = await state();
 check('scroll changes speed', s.flySpeed !== speed0, `${speed0.toFixed(0)} -> ${s.flySpeed.toFixed(0)} m/s`);

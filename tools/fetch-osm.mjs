@@ -7,6 +7,7 @@
 // Ways that belong to the same named road are chained into long polylines so
 // cars can drive the full length of Northside/Southside Drive.
 import { writeFileSync, mkdirSync } from 'node:fs';
+import { roadQuery, roadFromTags, chainWays } from '../src/roads.js';
 
 const ROAD_BBOX = [37.66, -119.78, 37.79, -119.48];   // s, w, n, e — full map
 const BLDG_BBOX = [37.70, -119.68, 37.77, -119.52];   // valley core only
@@ -14,7 +15,7 @@ const BLDG_BBOX = [37.70, -119.68, 37.77, -119.52];   // valley core only
 const query = `
 [out:json][timeout:120];
 (
-  way["highway"~"^(primary|secondary|tertiary|unclassified|residential)$"](${ROAD_BBOX.join(',')});
+  ${roadQuery(ROAD_BBOX.join(','))}
   way["building"](${BLDG_BBOX.join(',')});
   way["waterway"~"^(river|stream)$"](${ROAD_BBOX.join(',')});
 );
@@ -66,50 +67,15 @@ for (const el of data.elements) {
   } else if (tags.highway) {
     if (tags.tunnel || tags.covered === 'yes') continue;
     if (pts.length < 2) continue;
-    rawRoads.push({ name: tags.name || tags.ref || '', type: tags.highway, pts });
+    rawRoads.push(roadFromTags(tags, pts));
   } else if (tags.waterway) {
     if (pts.length < 2) continue;
     rawWaterways.push({ name: tags.name || '', type: tags.waterway, pts });
   }
 }
 
-// Chain ways that share endpoints (same name+type) into long polylines.
-function chainWays(rawWays) {
-  const close = (a, b) => Math.abs(a[0] - b[0]) < 2e-5 && Math.abs(a[1] - b[1]) < 2e-5;
-  const groups = new Map();
-  for (const r of rawWays) {
-    const key = `${r.name}|${r.type}`;
-    (groups.get(key) ?? groups.set(key, []).get(key)).push(r);
-  }
-  const chains = [];
-  for (const [key, ways] of groups) {
-    const [name, type] = key.split('|');
-    const pool = ways.map((w) => w.pts.slice());
-    while (pool.length) {
-      let chain = pool.pop();
-      let grew = true;
-      while (grew) {
-        grew = false;
-        for (let i = 0; i < pool.length; i++) {
-          const c = pool[i];
-          if (close(chain[chain.length - 1], c[0])) chain = chain.concat(c.slice(1));
-          else if (close(chain[chain.length - 1], c[c.length - 1])) chain = chain.concat(c.slice(0, -1).reverse());
-          else if (close(chain[0], c[c.length - 1])) chain = c.slice(0, -1).concat(chain);
-          else if (close(chain[0], c[0])) chain = c.slice(1).reverse().concat(chain);
-          else continue;
-          pool.splice(i, 1);
-          grew = true;
-          break;
-        }
-      }
-      chains.push({ name, type, pts: chain });
-    }
-  }
-  return chains;
-}
-
 const roads = chainWays(rawRoads);
-const waterways = chainWays(rawWaterways);
+const waterways = chainWays(rawWaterways, ['name', 'type']);
 
 const km = roads.reduce((s, r) => {
   for (let i = 1; i < r.pts.length; i++) {

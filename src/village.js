@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import { attachAtmo, ATMO, ATMO_FOG_PARS } from './atmosphere.js';
+import { roadStyle, chainWays, carriesTraffic } from './roads.js';
 
 // The human layer, from real OpenStreetMap data (tools/fetch-osm.mjs):
-//   · road centerlines draped over the DEM as asphalt ribbons — they overlay
-//     the roads already visible in the satellite imagery, so alignment is free
+//   · road centerlines draped over the DEM as ribbons — they overlay the roads
+//     already visible in the satellite imagery, so alignment is free. Width,
+//     surface and lane markings follow each road's OSM tags (see roads.js)
 //   · building footprints (Yosemite Village, Curry Village, the Ahwahnee)
 //     extruded into simple shaded blocks, with warm windows after dark
 //   · slow traffic on the valley's long roads (25 mph, like the real speed
 //     limit), instanced two-box cars that switch their headlights on at night
 // Everything merges into six draw calls total.
 
-const ROAD_WIDTH = { primary: 8.5, secondary: 7.5, tertiary: 6.5, unclassified: 5.5, residential: 5.5 };
 const SAMPLE = 12;         // meters between draped road samples
 const ROAD_LIFT = 0.4;     // meters above the DEM
 const CAR_COLORS = [0xd8d8d4, 0xb8b9bd, 0x6e7076, 0x5b6470, 0x7a4a42, 0x49524a, 0xc9c3b4];
@@ -28,7 +29,7 @@ export class Village {
     this.cars = [];
     this.carPaths = [];
     this.ready = false;
-    this.load();
+    this.loading = this.load(); // resolves once trees are cleared from roads and roofs
   }
 
   async load() {
@@ -74,30 +75,34 @@ export class Village {
       prev = p;
     }
     for (const r of runs) for (const p of r) p.y = t.heightAt(p.x, p.z) + lift;
-    return runs.filter((r) => r.length >= 3);
+    return runs.filter((r) => r.length >= 2);
   }
 
   buildRoads(roads) {
     const positions = [];
-    const uvs = [];
+    const uvs = [];       // meters: across from the center, along the road
+    const looks = [];     // surface id, width, lanes, rank
+    const markings = [];  // line style, one-way, wheel ruts, bridge
     const index = [];
     const dir = new THREE.Vector2();
-    this.carPathCandidates = [];
+    const isDefault = !this.terrain.customSceneData;
 
     for (const road of roads) {
-      if (/^Old /.test(road.name)) continue; // historic wagon tracks, unpaved
-      const width = ROAD_WIDTH[road.type] ?? 5.5;
-      for (const run of this.drapedRuns(road.pts)) {
-        let length = 0;
+      const style = roadStyle(
+        // Yosemite's "Old ..." roads are historic wagon tracks, never paved
+        isDefault && /^Old /.test(road.name) && !road.surface ? { ...road, surface: 'dirt' } : road
+      );
+      const { width, rank } = style;
+      // higher classes sit slightly higher, so crossings don't flicker
+      const lift = ROAD_LIFT + rank * 0.05;
+      for (const run of this.drapedRuns(road.pts, SAMPLE, lift)) {
         const dists = [0];
-        for (let i = 1; i < run.length; i++) {
-          const d = run[i].distanceTo(run[i - 1]);
-          length += d;
-          dists.push(length);
-        }
-        if (length > 1500 && (road.type === 'primary' || road.type === 'secondary' || road.type === 'tertiary')) {
-          this.carPathCandidates.push({ name: road.name, run, length });
-        }
+        for (let i = 1; i < run.length; i++) dists.push(dists[i - 1] + run[i].distanceTo(run[i - 1]));
+        const length = dists[dists.length - 1];
+        if (length < 1) continue;
+        if (width >= 2.5) this.clearForestAlong(run, width);
+        const startY = run[0].y, endY = run[run.length - 1].y;
+
         const base = positions.length / 3;
         for (let i = 0; i < run.length; i++) {
           const p = run[i];
@@ -107,16 +112,20 @@ export class Village {
           const hL = this.terrain.heightAt(p.x + px * width * 0.5, p.z + pz * width * 0.5);
           const hR = this.terrain.heightAt(p.x - px * width * 0.5, p.z - pz * width * 0.5);
           // follow the cross-slope a little so the ribbon hugs banked ground
-          const yL = p.y * 0.4 + (hL + ROAD_LIFT) * 0.6;
-          const yR = p.y * 0.4 + (hR + ROAD_LIFT) * 0.6;
+          let yL = p.y * 0.4 + (hL + lift) * 0.6;
+          let yR = p.y * 0.4 + (hR + lift) * 0.6;
+          if (style.bridge) { // a level deck from bank to bank, not down into the river
+            const deck = startY + (endY - startY) * (dists[i] / length);
+            yL = Math.max(yL, deck);
+            yR = Math.max(yR, deck);
+          }
           positions.push(p.x + px * width * 0.5, yL, p.z + pz * width * 0.5);
           positions.push(p.x - px * width * 0.5, yR, p.z - pz * width * 0.5);
-
-          // UV coordinates: U goes 0 -> 1 across the road width, V goes along road length
-          const v = dists[i] / 9.0; // repeat pattern every 9 meters
-          uvs.push(0, v);
-          uvs.push(1, v);
-
+          uvs.push(-width / 2, dists[i], width / 2, dists[i]);
+          for (let side = 0; side < 2; side++) {
+            looks.push(style.surface, width, style.lanes, rank);
+            markings.push(style.lines, +style.oneway, +style.ruts, +style.bridge);
+          }
           if (i > 0) {
             const k = base + i * 2;
             index.push(k - 2, k - 1, k, k - 1, k + 1, k);
@@ -124,75 +133,167 @@ export class Village {
         }
       }
     }
+
+    // Cars follow whole roads, however often the surface or lanes change.
+    this.carPathCandidates = [];
+    for (const road of chainWays(roads.filter((r) => carriesTraffic(r) && roadStyle(r).width >= 5), ['name', 'type'])) {
+      if (isDefault && /^Old /.test(road.name)) continue;
+      for (const run of this.drapedRuns(road.pts)) {
+        let length = 0;
+        for (let i = 1; i < run.length; i++) length += run[i].distanceTo(run[i - 1]);
+        if (length > 1500) this.carPathCandidates.push({ name: road.name, run, length });
+      }
+    }
+
     if (!positions.length) return;
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(positions), 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(uvs), 2));
+    geo.setAttribute('aLook', new THREE.BufferAttribute(new Float32Array(looks), 4));
+    geo.setAttribute('aMarks', new THREE.BufferAttribute(new Float32Array(markings), 4));
     geo.setIndex(positions.length / 3 > 65000 ? new THREE.BufferAttribute(new Uint32Array(index), 1) : index);
 
-    // ShaderMaterial for styled, atmospheric roads
+    // center lines are yellow in North America, white nearly everywhere else
+    const { bbox } = this.terrain.m;
+    const yellow = bbox.east < -50 && bbox.south > 14;
+
     const mat = new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
+      transparent: true, // ragged dirt edges, and thin trails fading with distance
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -4,
       uniforms: {
         uTint: this.shaderTint,
+        uCenterLine: { value: new THREE.Color().setRGB(...(yellow ? [0.85, 0.65, 0.15] : [0.82, 0.82, 0.82])) },
         ...ATMO.uniforms,
       },
       vertexShader: `
-        varying vec2 vUv;
+        attribute vec4 aLook, aMarks;
+        varying vec2 vRoad;
         varying vec3 vWorld;
+        varying vec4 vLook, vMarks;
         void main() {
-          vUv = uv;
+          vRoad = uv;
+          vLook = aLook;
+          vMarks = aMarks;
           vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          gl_Position.z -= aLook.w * 3e-7 * gl_Position.w; // bigger road wins at a crossing
         }
       `,
       fragmentShader: `
-        uniform vec3 uTint;
-        uniform vec3 uAtmoFogColor;
-        varying vec2 vUv;
+        uniform vec3 uTint, uCenterLine, uAtmoFogColor;
+        varying vec2 vRoad;   // meters from the center line, meters along
         varying vec3 vWorld;
-        
+        varying vec4 vLook, vMarks;
+
         ${ATMO_FOG_PARS}
 
-        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        // sine-free hash: the usual sin() one shows a visible grid at world scale
+        float hash(vec2 p) {
+          vec3 q = fract(vec3(p.xyx) * 0.1031);
+          q += dot(q, q.yzx + 33.33);
+          return fract((q.x + q.y) * q.z);
+        }
         float noise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
           f = f * f * (3.0 - 2.0 * f);
           return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
                      mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
         }
+        // two octaves, turned so their grids never line up
+        float grain(vec2 p) {
+          return noise(p) * 0.6 + noise(mat2(0.8, -0.6, 0.6, 0.8) * p * 2.3) * 0.4 - 0.5;
+        }
+        // stripe of half-width w at distance d; fainter once it is under a pixel wide
+        float stripe(float d, float w, float aa) {
+          return (1.0 - smoothstep(w, w + aa, abs(d))) * min(1.0, 2.0 * w / aa + 0.1);
+        }
+        // thin joint every "size" meters; blends out before it can shimmer
+        float joint(float x, float size, float w, float aa) {
+          float d = (0.5 - abs(fract(x / size) - 0.5)) * size;
+          return stripe(d, w, aa) * (1.0 - smoothstep(size * 0.25, size * 0.6, aa));
+        }
 
         void main() {
-          // 1. Base asphalt color with subtle noise for texture/grit
-          float n = noise(vWorld.xz * 3.5) * 0.12 + noise(vWorld.xz * 12.0) * 0.05;
-          vec3 asphalt = vec3(0.20 + n, 0.21 + n, 0.22 + n);
+          int surface = int(vLook.x + 0.5);
+          float width = vLook.y, lanes = floor(vLook.z + 0.5);
+          float x = vRoad.x, along = vRoad.y;
+          float aaX = max(fwidth(x), 0.02), aaY = max(fwidth(along), 0.02);
+          float dist = length(vWorld - cameraPosition);
+          float edge = width * 0.5 - abs(x); // meters in from the edge
 
-          // 2. Yellow dashed centerline
-          float distToCenter = abs(vUv.x - 0.5);
-          float centerLineWidth = 0.015; // relative to road width
-          float centerLineAlpha = smoothstep(centerLineWidth + 0.005, centerLineWidth, distToCenter);
-          // Dash pattern: repeat V, 55% dash, 45% gap
-          float dash = step(0.45, fract(vUv.y));
-          vec3 yellowLineColor = vec3(0.85, 0.65, 0.15); // highway yellow
+          float px = max(aaX, aaY); // fine detail blends out before it can shimmer
+          float fine = grain(vWorld.xz * 9.0) * (1.0 - smoothstep(0.08, 0.3, px));
+          float mid = grain(vWorld.xz * 1.7) * (1.0 - smoothstep(0.4, 1.5, px));
+          float broad = grain(vWorld.xz * 0.12);
+          float alpha = 1.0;
+          vec3 col;
 
-          // 3. White solid edge lines
-          float edgeDist = min(vUv.x, 1.0 - vUv.x);
-          float edgeLineWidth = 0.012;
-          float edgeLineAlpha = smoothstep(edgeLineWidth + 0.006, edgeLineWidth, abs(edgeDist - 0.04));
-          vec3 whiteLineColor = vec3(0.82, 0.82, 0.82);
+          if (surface == 0) {          // asphalt: major roads darker and newer
+            col = vec3(0.27, 0.275, 0.28) - vLook.w * 0.014;
+            col += fine * 0.05 + mid * 0.04 + broad * 0.05;
+          } else if (surface == 1) {   // concrete slabs
+            col = vec3(0.56, 0.55, 0.52) + fine * 0.05 + broad * 0.07;
+            col *= 1.0 - 0.35 * joint(along, 5.0, 0.04, aaY);
+          } else if (surface == 2) {   // paving stones, staggered rows
+            float row = floor(along / 0.4);
+            float sx = x + mod(row, 2.0) * 0.3;
+            col = vec3(0.50, 0.46, 0.41) + broad * 0.05;
+            float near = 1.0 - smoothstep(0.1, 0.35, px);
+            col += (hash(vec2(floor(sx / 0.6), row)) - 0.5) * 0.12 * near;
+            col *= 1.0 - 0.4 * max(joint(along, 0.4, 0.015, aaY), joint(sx, 0.6, 0.015, aaX));
+          } else if (surface == 3) {   // gravel
+            col = vec3(0.52, 0.48, 0.41) + fine * 0.16 + mid * 0.08 + broad * 0.06;
+          } else if (surface == 4) {   // dirt
+            col = vec3(0.40, 0.34, 0.26) + fine * 0.07 + mid * 0.10 + broad * 0.08;
+          } else if (surface == 5) {   // wooden planks
+            col = vec3(0.45, 0.34, 0.23) + (hash(vec2(floor(along / 0.25), 3.0)) - 0.5) * 0.08;
+            col *= 1.0 - 0.5 * joint(along, 0.25, 0.012, aaY);
+          } else {                     // steps: a lit tread, a shaded riser
+            col = vec3(0.50, 0.48, 0.44) + fine * 0.05;
+            col *= 1.0 - 0.5 * joint(along, 0.5, 0.07, aaY);
+          }
 
-          // 4. Mix road features
-          vec3 roadCol = asphalt;
-          roadCol = mix(roadCol, yellowLineColor, centerLineAlpha * dash);
-          roadCol = mix(roadCol, whiteLineColor, edgeLineAlpha);
+          if (surface == 3 || surface == 4) {
+            // vehicle tracks: two worn ruts with a grassy strip between them
+            if (vMarks.z > 0.5) {
+              float grass = (1.0 - smoothstep(0.2, 0.55, abs(x) + mid * 0.3));
+              col = mix(col, vec3(0.25, 0.28, 0.14) + mid * 0.08, grass * 0.75);
+              col *= 1.0 - 0.14 * stripe(abs(x) - 0.85, 0.2, 0.25);
+            }
+            // no kerb: the edge breaks up into the ground
+            alpha *= smoothstep(0.0, min(0.7, width * 0.3), edge + mid * min(0.8, width * 0.35));
+          }
 
-          // 5. Atmospheric fog
-          vec3 col = atmoApply(roadCol * uTint, uAtmoFogColor, vWorld, cameraPosition);
+          // painted lines, in real meters so they stay the same on any width
+          if (vMarks.x > 0.5 && width > 4.0) {
+            vec3 white = vec3(0.82);
+            float dash = mix(step(0.45, fract(along / 9.0)), 0.55, smoothstep(1.0, 4.0, aaY));
+            float inset = vMarks.x > 1.5 ? 0.45 : 0.0; // room for the edge lines
+            float usable = width - inset * 2.0;
+            float laneW = usable / max(lanes, 1.0);
+            if (lanes > 1.5) {
+              float u = (x + usable * 0.5) / laneW;
+              float k = floor(u + 0.5);
+              if (k > 0.5 && k < lanes - 0.5) {
+                bool center = vMarks.y < 0.5 && abs(k - floor(lanes * 0.5)) < 0.1;
+                // four lanes and up: solid line between the two directions
+                float on = center && lanes > 3.5 ? 1.0 : dash;
+                col = mix(col, center ? uCenterLine : white, stripe((u - k) * laneW, 0.07, aaX) * on);
+              }
+            }
+            if (vMarks.x > 1.5) col = mix(col, white, stripe(edge - 0.3, 0.06, aaX));
+          }
+          // bridges: pale parapet along both sides
+          if (vMarks.w > 0.5) col = mix(col, vec3(0.62, 0.60, 0.56), stripe(edge, 0.18, aaX));
 
-          gl_FragColor = vec4(col, 1.0);
+          // trails are thinner than a pixel from far away: fade instead of flicker
+          if (vLook.w < 1.5) alpha *= 1.0 - smoothstep(width * 500.0, width * 1100.0, dist);
+          if (alpha < 0.02) discard;
+
+          gl_FragColor = vec4(atmoApply(col * uTint, uAtmoFogColor, vWorld, cameraPosition), alpha);
         }
       `
     });
@@ -317,6 +418,7 @@ export class Village {
     for (const way of waterways) {
       const width = RIVER_WIDTH[way.type] ?? 6.0;
       const runs = this.drapedRuns(way.pts, SAMPLE, RIVER_LIFT);
+      if (width >= 6) for (const run of runs) this.clearForestAlong(run, width); // small streams run under the canopy
       for (const run of runs) {
         let cumDist = 0;
         const dists = [0];
@@ -519,6 +621,30 @@ export class Village {
     const r1 = Math.min(gridH - 1, Math.ceil((z1 + pad + t.halfH) / metersPerPx));
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) t.forest[r * gridW + c] = 0;
+    }
+  }
+
+  // No trees on a road or in a river: clear the forest mask under a ribbon.
+  clearForestAlong(run, width) {
+    const t = this.terrain;
+    if (!t.forest) return;
+    const { gridW, gridH, metersPerPx } = t.m;
+    const step = metersPerPx / 2;
+    const half = width / 2 + 0.5;
+    for (let i = 1; i < run.length; i++) {
+      const a = run[i - 1], b = run[i];
+      const length = Math.hypot(b.x - a.x, b.z - a.z);
+      if (!length) continue;
+      const px = -(b.z - a.z) / length, pz = (b.x - a.x) / length;
+      const across = Math.ceil((2 * half) / step);
+      for (let s = 0; s <= length; s += step) {
+        for (let k = 0; k <= across; k++) {
+          const off = -half + (2 * half * k) / across;
+          const c = Math.round((a.x + ((b.x - a.x) * s) / length + px * off + t.halfW) / metersPerPx);
+          const r = Math.round((a.z + ((b.z - a.z) * s) / length + pz * off + t.halfH) / metersPerPx);
+          if (c >= 0 && r >= 0 && c < gridW && r < gridH) t.forest[r * gridW + c] = 0;
+        }
+      }
     }
   }
 

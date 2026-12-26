@@ -586,6 +586,7 @@
         background: #334155;
       }
     </style>
+    <link rel="stylesheet" href="/src/ui.css" />
   </head>
   <body>
     <!-- 1. Main Dashboard View -->
@@ -622,27 +623,40 @@
         <div class="map-sidebar">
           <div class="map-sidebar-top">
             <h2>Select Area</h2>
-            <p>Pan, zoom, and adjust the blue box to select the area you wish to build in 3D.</p>
+            <p>Search for a place or drag the map. Everything inside the blue box is built in 3D.</p>
 
             <div class="form-group">
               <label>Search Location</label>
-              <div class="search-box">
-                <input type="text" class="form-control" id="search-input" placeholder="e.g., Mount Fuji, Grand Canyon..." />
-                <button class="btn btn-secondary" id="btn-search" style="padding: 10px 14px;">
-                  Go
-                </button>
+              <div class="search-wrap">
+                <div class="search-box">
+                  <input type="text" class="form-control" id="search-input" aria-label="Search location" placeholder="e.g., Mount Fuji, Grand Canyon..." />
+                  <button class="btn btn-secondary" id="btn-search" style="padding: 10px 14px;">
+                    Go
+                  </button>
+                </div>
+                <ul id="search-results" hidden></ul>
               </div>
             </div>
 
             <div class="form-group">
-              <label>Scene Name</label>
-              <input type="text" class="form-control" id="scene-name-input" placeholder="e.g., My Valley" value="My Valley" />
+              <label>Or try one of these</label>
+              <div class="chips" id="preset-chips"></div>
+            </div>
+
+            <div class="form-group">
+              <label for="size-input">Area Size</label>
+              <input type="range" id="size-input" min="2" max="15" step="1" value="8" />
+            </div>
+
+            <div class="form-group">
+              <label for="scene-name-input">Scene Name</label>
+              <input type="text" class="form-control" id="scene-name-input" placeholder="My Valley" />
             </div>
 
             <div class="map-stats">
-              <div>Width: <span id="stat-w">0.0 km</span></div>
-              <div>Height: <span id="stat-h">0.0 km</span></div>
-              <div>Status: <span id="stat-status">Select an area</span></div>
+              <div>Area: <strong id="stat-size"></strong></div>
+              <div>Storage needed: <strong id="stat-storage"></strong></div>
+              <div id="stat-status"></div>
             </div>
           </div>
 
@@ -668,6 +682,7 @@
           <div class="progress-bar-fill" id="progress-bar-fill"></div>
         </div>
         <p id="progress-detail">Downloading terrain elevation...</p>
+        <button class="btn btn-secondary" id="btn-cancel-build">Cancel</button>
       </div>
     </div>
 
@@ -684,11 +699,104 @@
         <b><kbd>F</kbd></b><span>switch between flying and walking</span>
         <b><kbd>L</kbd> / <kbd>1</kbd>–<kbd>5</kbd></b><span>time of day (dawn → night)</span> 
         <b><kbd>R</kbd></b><span>weather (clear → clouds → rain → snow)</span> 
-        <b><kbd>M</kbd></b><span>sound on / off</span> 
-        <b><kbd>Esc</kbd></b><span>back to menu</span>
+        <b><kbd>G</kbd></b><span>map and places: jump anywhere</span>
+        <b><kbd>B</kbd></b><span>save this view</span>
+        <b><kbd>P</kbd></b><span>save a photo</span>
+        <b><kbd>T</kbd></b><span>place names on / off</span>
+        <b><kbd>M</kbd></b><span>sound on / off</span>
+        <b><kbd>O</kbd></b><span>settings</span>
+        <b><kbd>Esc</kbd></b><span>pause</span>
       </div>
+      <p id="touch-help">Drag anywhere to look around. Use the stick to move, and Up / Down to change height. The Map button takes you straight to a place.</p>
       <div id="start" class="disabled">Loading…</div>
+      <div class="overlay-actions" id="overlay-actions" hidden>
+        <button class="btn btn-secondary" data-action="map">Map &amp; places</button>
+        <button class="btn btn-secondary" data-action="settings">Settings</button>
+      </div>
     </div>
+
+    <!-- 5. Map & places / settings, opened from inside a scene -->
+    <div id="panel" class="hidden" role="dialog" aria-label="Map, places and settings">
+      <div class="panel-box">
+        <div class="panel-head" role="tablist">
+          <button role="tab" data-tab="map">Map &amp; places</button>
+          <button role="tab" data-tab="settings">Settings</button>
+          <button id="panel-close">Close</button>
+        </div>
+
+        <div id="tab-map">
+          <div class="map-side">
+            <div id="big-map-box"><canvas id="big-map"></canvas></div>
+            <p id="map-tip">Click anywhere to go there</p>
+          </div>
+          <div class="place-side">
+            <input type="search" class="form-control" id="place-filter" placeholder="Find a place" aria-label="Find a place" />
+            <ul id="place-list"></ul>
+            <button class="btn btn-secondary" id="btn-save-view">Save current view</button>
+          </div>
+        </div>
+
+        <div id="tab-settings" hidden>
+          <h3>Graphics</h3>
+          <label class="setting"><span>Quality<small>Lower this if movement feels choppy</small></span>
+            <select class="form-control" data-setting="quality">
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+            </select></label>
+          <label class="setting"><span>Trees<small>Turning them off helps slow computers</small></span>
+            <input type="checkbox" data-setting="showTrees" /></label>
+          <label class="setting"><span>Field of view</span>
+            <input type="range" min="40" max="100" step="1" data-setting="fov" /><output></output></label>
+
+          <h3>Controls</h3>
+          <label class="setting"><span>Look sensitivity</span>
+            <input type="range" min="0.2" max="3" step="0.1" data-setting="sensitivity" /><output></output></label>
+          <label class="setting"><span>Invert vertical look</span>
+            <input type="checkbox" data-setting="invertY" /></label>
+          <label class="setting"><span>Drag to look<small>Keeps the mouse pointer free and shows on-screen buttons</small></span>
+            <input type="checkbox" data-setting="dragLook" /></label>
+
+          <h3>Display</h3>
+          <label class="setting"><span>Units</span>
+            <select class="form-control" data-setting="units">
+              <option value="metric">Metric (m, km)</option>
+              <option value="imperial">Imperial (ft, mi)</option>
+            </select></label>
+          <label class="setting"><span>Minimap</span>
+            <input type="checkbox" data-setting="showMinimap" /></label>
+          <label class="setting"><span>Place names</span>
+            <input type="checkbox" data-setting="showLabels" /></label>
+
+          <h3>Sound</h3>
+          <label class="setting"><span>Volume</span>
+            <input type="range" min="0" max="1" step="0.05" data-setting="volume" /><output></output></label>
+        </div>
+      </div>
+    </div>
+
+    <div id="toolbar">
+      <button data-action="map">Map</button>
+      <button data-action="mode">Walk</button>
+      <button data-action="light">Time</button>
+      <button data-action="weather">Weather</button>
+      <button data-action="photo">Photo</button>
+      <button data-action="save">Save view</button>
+      <button data-action="pause">Pause</button>
+    </div>
+
+    <div id="touch">
+      <div id="stick"><div id="stick-knob"></div></div>
+      <div id="lift">
+        <button data-lift="1">Up</button>
+        <button data-action="faster">Faster</button>
+        <button data-lift="-1">Down</button>
+        <button data-action="slower">Slower</button>
+      </div>
+    </div>
+
+    <div id="labels"></div>
+    <canvas id="minimap"></canvas>
 
     <!-- Navigation / Exit to Dashboard -->
     <button id="back-to-menu">Back to Dashboard</button>
@@ -697,7 +805,7 @@
     <div id="hint"></div>
     <div id="toast"></div>
     <div id="attr">
-      Elevation: AWS Terrain Tiles · Imagery: Esri World Imagery · Roads &amp; buildings: © OpenStreetMap
+      Elevation: AWS Terrain Tiles · Imagery: Esri World Imagery · Tree cover: © ESA WorldCover 2021 · Roads &amp; buildings: © OpenStreetMap
     </div>
 
     <script type="module" src="/src/main.js"></script>

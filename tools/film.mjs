@@ -73,6 +73,7 @@ page.on('pageerror', (e) => errors.push(String(e)));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
 await page.goto(url, { waitUntil: 'networkidle' });
+await page.click('.scene-card .btn-primary'); // open the default Yosemite scene
 await page.waitForSelector('#start:not(.disabled)', { state: 'attached', timeout: 120000 });
 await page.evaluate(() => {
   window.__filming = true;

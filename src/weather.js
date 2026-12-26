@@ -39,7 +39,7 @@ const LERP_KEYS = ['cover', 'dark', 'hazeMul', 'vfAdd', 'exposureMul', 'grey',
                    'glowMul', 'starsMul', 'wet', 'rain', 'windAud'];
 
 export class Weather {
-  constructor(scene) {
+  constructor(scene, terrain) {
     this.index = 0;
     this.mod = { ...MODES[0], snow: 0, snowFall: 0 };
     this.from = { ...this.mod };
@@ -49,6 +49,8 @@ export class Weather {
     this._snowAccum = 0;
 
     this.clouds = makeCloudDeck(this.time);
+    // keep the deck above the summits of high-altitude scenes
+    this.clouds.position.y = Math.max(4400, terrain.m.heightMax + 1200);
     scene.add(this.clouds);
     this.precip = makePrecip(this.time);
     scene.add(this.precip);
@@ -103,7 +105,7 @@ export class Weather {
 
 const WHITE = new THREE.Color(1, 1, 1);
 
-// One big plane at ~4.4 km ASL; FBM noise gives cumulus blobs at partial
+// One big plane at 4.4 km ASL or higher; FBM noise gives cumulus blobs at partial
 // cover and a solid grey ceiling at full cover. Distant clouds melt into the
 // haze via the shared atmosphere model.
 function makeCloudDeck(time) {

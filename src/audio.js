@@ -8,6 +8,7 @@ export class Ambience {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this.volume = 1;
     this.master = null;
     this.env = { night: 0, rain: 0, snow: 0, forest: 0, agl: 0, windAud: 1 };
     this._nextChirp = 4;
@@ -35,7 +36,7 @@ export class Ambience {
     noise.loop = true;
 
     this.master = ctx.createGain();
-    this.master.gain.value = this.muted ? 0 : 1;
+    this.master.gain.value = this.muted ? 0 : this.volume;
     this.master.connect(ctx.destination);
 
     // waterfall: deep rumble + spray hiss
@@ -99,10 +100,22 @@ export class Ambience {
 
   toggleMute() {
     this.muted = !this.muted;
-    if (this.master) {
-      this.master.gain.setTargetAtTime(this.muted ? 0 : 1, this.ctx.currentTime, 0.1);
-    }
+    this._applyGain();
     return this.muted;
+  }
+
+  setVolume(volume) {
+    this.volume = volume;
+    this._applyGain();
+  }
+
+  _applyGain() {
+    this.master?.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.1);
+  }
+
+  // Silence everything when leaving a scene; start() picks up again.
+  stop() {
+    if (this.ctx?.state === 'running') this.ctx.suspend();
   }
 
   // A few quick descending notes, randomly pitched and panned — close enough

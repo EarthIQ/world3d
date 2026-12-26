@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attachAtmo } from './atmosphere.js';
 
-// Generative forest, placed from the imagery-derived forest-density mask so
+// Generative forest, placed from the forest-density mask (forest-cover.js) so
 // trees stand exactly where the real forest is (meadows stay open, talus and
 // cliff faces stay bare). Three procedurally painted archetypes — ponderosa
 // pine, incense cedar, black oak — instanced in streaming cells around the

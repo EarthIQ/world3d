@@ -24,11 +24,21 @@ export const db = {
     return new Promise((resolve, reject) => {
       const transaction = database.transaction(STORE_NAME, 'readwrite');
       const store = transaction.objectStore(STORE_NAME);
-      const request = store.put(scene);
+      store.put(scene);
 
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
+      // wait for the commit: running out of quota only shows up as an abort
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(
+        transaction.error?.name === 'QuotaExceededError'
+          ? new Error('Not enough browser storage. Delete a scene and try again.')
+          : transaction.error
+      );
     });
+  },
+
+  async renameScene(id, name) {
+    const scene = await this.getScene(id);
+    if (scene) await this.saveScene({ ...scene, name });
   },
 
   async getScene(id) {
@@ -58,6 +68,7 @@ export const db = {
           bbox: scene.bbox,
           createdAt: scene.createdAt || Date.now(),
           sizeEstimate: calculateEstimateSize(scene),
+          thumbnail: centerTexture(scene),
         }));
         resolve(scenes);
       };
@@ -77,6 +88,14 @@ export const db = {
     });
   },
 };
+
+// The satellite image of the middle chunk doubles as the scene's thumbnail.
+function centerTexture({ manifest, textures }) {
+  if (!manifest || !textures) return null;
+  const cx = Math.floor(manifest.cols / manifest.chunkTiles / 2);
+  const cy = Math.floor(manifest.rows / manifest.chunkTiles / 2);
+  return textures[`${cx}_${cy}`] ?? Object.values(textures)[0] ?? null;
+}
 
 function calculateEstimateSize(scene) {
   let bytes = 0;

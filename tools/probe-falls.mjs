@@ -18,6 +18,7 @@ const SEEDS = [
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 320, height: 200 } });
 await page.goto(url, { waitUntil: 'networkidle' });
+await page.click('.scene-card .btn-primary'); // open the default Yosemite scene
 await page.waitForSelector('#start:not(.disabled)', { state: 'attached', timeout: 120000 });
 
 const out = await page.evaluate((seeds) => {

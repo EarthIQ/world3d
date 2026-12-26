@@ -11,7 +11,13 @@ import { Wildlife } from './wildlife.js';
 import { Village } from './village.js';
 import { Ambience } from './audio.js';
 import { db } from './db.js';
-import { downloadScene } from './downloader.js';
+import { downloadScene, estimateSizeMB } from './downloader.js';
+import { settings, setSetting, onSettingsChange, fmtHeight, fmtSpeed, IS_TOUCH } from './settings.js';
+import { buildPlaces, viewFor, savedViews } from './places.js';
+import { SceneMap } from './map2d.js';
+import { Labels } from './labels.js';
+import { Panel } from './panel.js';
+import { setupTouch } from './touch.js';
 
 installAtmosphere();
 
@@ -28,10 +34,26 @@ const hint = document.getElementById('hint');
 const toast = document.getElementById('toast');
 const backToMenuBtn = document.getElementById('back-to-menu');
 const sceneList = document.getElementById('scene-list');
+const minimap = document.getElementById('minimap');
+
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+// Starting points for the area picker
+const PRESETS = [
+  { name: 'Mount Everest', lat: 27.9881, lon: 86.925, km: 12 },
+  { name: 'Machapuchare', lat: 28.495, lon: 83.949, km: 12 },
+  { name: 'Matterhorn', lat: 45.9764, lon: 7.6586, km: 8 },
+  { name: 'Mount Fuji', lat: 35.3606, lon: 138.7274, km: 12 },
+  { name: 'Grand Canyon', lat: 36.0985, lon: -112.0963, km: 12 },
+  { name: 'Geirangerfjord', lat: 62.105, lon: 7.13, km: 10 },
+];
 
 // --- Three.js Globals ---
 let renderer, scene, camera, sky;
 let terrain, forest, waterfalls, weather, wildlife, village, lighting, controls, ambience;
+let sceneMap, labels, panel;
+let landmarks = []; // fixed places of the loaded scene
+let places = [];    // landmarks + the user's saved views
 let clock = new THREE.Clock();
 let activeSceneId = null;
 let ready = false;
@@ -39,10 +61,11 @@ let usedFallback = false;
 let lockEverWorked = false;
 let toastTimer = 0;
 let hudTimer = 0;
-let animationFrameId = null;
+let loadToken = 0;       // bumped on enter/exit so a stale load can tell it was abandoned
+let buildAbort = null;   // cancels the scene download in progress
 
 // --- Leaflet Map Globals ---
-let map, selectionRect;
+let map, selectionRect, selectedBbox;
 
 // --- Initialize App ---
 initApp();
@@ -50,7 +73,6 @@ initApp();
 function initApp() {
   // Setup Three.js boilerplate once
   renderer = new THREE.WebGLRenderer({ antialias: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.6;
@@ -67,12 +89,44 @@ function initApp() {
 
   ambience = new Ambience();
 
+  panel = new Panel({
+    getScene: () => ({ id: activeSceneId, map: sceneMap, camera, controls, places }),
+    goTo: goToPlace,
+    goToPoint,
+    saveView,
+    viewsChanged: refreshPlaces,
+    closed: startExploring,
+  });
+  setupTouch(document.getElementById('touch'), () => controls);
+  document.body.classList.toggle('touch', IS_TOUCH);
+  onSettingsChange(applySettings);
+  applySettings();
+  document.addEventListener('click', (e) => {
+    const action = e.target.closest('[data-action]')?.dataset.action;
+    if (!action) return;
+    e.target.blur(); // or Space would press the button again instead of flying up
+    runAction(action);
+  });
+
   // Setup Dashboard event listeners
   document.getElementById('btn-create-scene').addEventListener('click', openMapSelector);
   document.getElementById('btn-import-scene').addEventListener('click', () => document.getElementById('file-import').click());
   document.getElementById('file-import').addEventListener('change', handleImportScene);
   document.getElementById('btn-cancel-map').addEventListener('click', closeMapSelector);
   document.getElementById('btn-generate-scene').addEventListener('click', handleGenerateScene);
+  document.getElementById('btn-cancel-build').addEventListener('click', () => buildAbort?.abort());
+  document.getElementById('size-input').addEventListener('input', () => {
+    updateSelectionBox();
+    if (!map.getBounds().contains(selectionRect.getBounds())) map.fitBounds(selectionRect.getBounds(), { animate: false });
+  });
+  const chips = document.getElementById('preset-chips');
+  for (const p of PRESETS) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.textContent = p.name;
+    chip.addEventListener('click', () => selectLocation(p.lat, p.lon, p.name, p.km));
+    chips.append(chip);
+  }
   
   // Dashboard Map search UI
   document.getElementById('btn-search').addEventListener('click', handleMapSearch);
@@ -95,29 +149,46 @@ function initApp() {
 
 // --- Dashboard Functions ---
 async function renderSceneList() {
-  sceneList.innerHTML = '';
-
-  // Add Default Yosemite Scene
-  const yosemiteCard = createSceneCard({
+  const cards = [createSceneCard({
     id: 'yosemite',
     name: 'Yosemite Valley (Default)',
     bbox: { west: -119.78, east: -119.48, south: 37.66, north: 37.79 },
     createdAt: new Date('2026-01-01').getTime(),
     isDefault: true
-  });
-  sceneList.appendChild(yosemiteCard);
+  })];
 
-  // Add custom scenes from IndexedDB
-  const customScenes = await db.listScenes();
-  customScenes.forEach((s) => {
-    const card = createSceneCard(s);
-    sceneList.appendChild(card);
-  });
+  // Add custom scenes from IndexedDB, newest first
+  try {
+    const customScenes = await db.listScenes();
+    customScenes.sort((a, b) => b.createdAt - a.createdAt);
+    cards.push(...customScenes.map(createSceneCard));
+    if (!customScenes.length) {
+      const empty = document.createElement('p');
+      empty.className = 'scene-empty';
+      empty.textContent = 'Scenes you build or import appear here. They are stored in this browser.';
+      cards.push(empty);
+    }
+  } catch (err) {
+    console.error(err);
+    showToast('Saved scenes are unavailable: this browser is blocking local storage', 5000);
+  }
+  sceneList.replaceChildren(...cards);
 }
 
 function createSceneCard(sceneData) {
   const card = document.createElement('div');
   card.className = 'scene-card';
+
+  const thumb = document.createElement('img');
+  thumb.className = 'scene-thumb';
+  thumb.alt = '';
+  if (sceneData.isDefault) {
+    thumb.src = 'data/tex/3_2.jpg';
+  } else if (sceneData.thumbnail) {
+    thumb.src = URL.createObjectURL(sceneData.thumbnail);
+    thumb.onload = thumb.onerror = () => URL.revokeObjectURL(thumb.src);
+  }
+  card.appendChild(thumb);
 
   const info = document.createElement('div');
   info.className = 'scene-info';
@@ -161,6 +232,12 @@ function createSceneCard(sceneData) {
   actions.appendChild(playBtn);
 
   if (!sceneData.isDefault) {
+    const renameBtn = document.createElement('button');
+    renameBtn.className = 'btn btn-quiet';
+    renameBtn.textContent = 'Rename';
+    renameBtn.onclick = () => handleRenameScene(sceneData);
+    actions.appendChild(renameBtn);
+
     const downloadBtn = document.createElement('button');
     downloadBtn.className = 'btn btn-secondary';
     downloadBtn.textContent = 'Export';
@@ -170,7 +247,7 @@ function createSceneCard(sceneData) {
     const deleteBtn = document.createElement('button');
     deleteBtn.className = 'btn btn-danger';
     deleteBtn.textContent = 'Delete';
-    deleteBtn.onclick = () => handleDeleteScene(sceneData.id);
+    deleteBtn.onclick = () => handleDeleteScene(sceneData);
     actions.appendChild(deleteBtn);
   }
 
@@ -191,113 +268,129 @@ function openMapSelector() {
     }).addTo(map);
 
     map.on('move', updateSelectionBox);
-    map.on('zoomend', updateSelectionBox);
   }
   
-  // Set default selection rect in view
-  setTimeout(updateSelectionBox, 200);
+  // the map was hidden until now, so Leaflet has to measure it again
+  map.invalidateSize();
+  updateSelectionBox();
 }
 
 function closeMapSelector() {
   mapModal.classList.add('hidden');
+  document.getElementById('search-results').hidden = true;
 }
 
+// The selection is a square of the chosen size, always centered on the map.
 function updateSelectionBox() {
   if (!map) return;
-  const bounds = map.getBounds();
-  const sw = bounds.getSouthWest();
-  const ne = bounds.getNorthEast();
-  const latInset = (ne.lat - sw.lat) * 0.15;
-  const lngInset = (ne.lng - sw.lng) * 0.15;
-
-  const selectBounds = [
-    [sw.lat + latInset, sw.lng + lngInset],
-    [ne.lat - latInset, ne.lng - lngInset]
-  ];
-
+  const km = Number(document.getElementById('size-input').value);
+  const squareAround = ({ lat, lng }) => {
+    const dLat = km / 2 / 111.195;
+    const dLng = dLat / Math.cos(lat * Math.PI / 180);
+    return { west: lng - dLng, east: lng + dLng, south: lat - dLat, north: lat + dLat };
+  };
+  const center = map.getCenter();
+  const box = squareAround(center);
+  const corners = [[box.south, box.west], [box.north, box.east]];
   if (!selectionRect) {
-    selectionRect = L.rectangle(selectBounds, { color: '#3b82f6', weight: 2, fillOpacity: 0.15 }).addTo(map);
+    selectionRect = L.rectangle(corners, { color: '#3b82f6', weight: 2, fillOpacity: 0.15, interactive: false }).addTo(map);
   } else {
-    selectionRect.setBounds(selectBounds);
+    selectionRect.setBounds(corners);
   }
 
-  const west = sw.lng + lngInset;
-  const east = ne.lng - lngInset;
-  const south = sw.lat + latInset;
-  const north = ne.lat - latInset;
+  selectedBbox = squareAround(center.wrap());
+  let problem = '';
+  if (Math.abs(center.lat) > 80) problem = 'Too close to the pole. Pick somewhere below 80° latitude.';
+  else if (selectedBbox.west < -180 || selectedBbox.east > 180) problem = 'Areas that cross the date line are not supported.';
 
-  const wKm = getDistance(south, west, south, east);
-  const hKm = getDistance(south, west, north, west);
-
-  document.getElementById('stat-w').textContent = `${wKm.toFixed(1)} km`;
-  document.getElementById('stat-h').textContent = `${hKm.toFixed(1)} km`;
-
+  document.getElementById('stat-size').textContent = `${km} × ${km} km`;
+  document.getElementById('stat-storage').textContent = problem ? '–' : `about ${Math.round(estimateSizeMB(selectedBbox))} MB`;
   const statusText = document.getElementById('stat-status');
-  const genBtn = document.getElementById('btn-generate-scene');
+  statusText.textContent = problem || 'Ready to build';
+  statusText.style.color = problem ? '#f87171' : '#10b981';
+  document.getElementById('btn-generate-scene').disabled = !!problem;
+}
 
-  if (wKm > 15 || hKm > 15) {
-    statusText.textContent = 'Too large (max 15x15km)';
-    statusText.style.color = '#ef4444';
-    genBtn.disabled = true;
-    genBtn.style.opacity = 0.5;
-  } else if (wKm < 1 || hKm < 1) {
-    statusText.textContent = 'Too small (min 1x1km)';
-    statusText.style.color = '#ef4444';
-    genBtn.disabled = true;
-    genBtn.style.opacity = 0.5;
-  } else {
-    statusText.textContent = 'Ready to build';
-    statusText.style.color = '#10b981';
-    genBtn.disabled = false;
-    genBtn.style.opacity = 1;
-  }
+// Center the picker on a place and suggest its name for the scene, without
+// overwriting a name the user typed.
+let suggestedName = '';
+function selectLocation(lat, lon, name, km) {
+  if (km) document.getElementById('size-input').value = km;
+  map.setView([lat, lon], 12, { animate: false });
+  updateSelectionBox();
+  map.fitBounds(selectionRect.getBounds(), { animate: false });
+  const input = document.getElementById('scene-name-input');
+  if (!input.value.trim() || input.value === suggestedName) input.value = name;
+  suggestedName = name;
 }
 
 async function handleMapSearch() {
-  const query = document.getElementById('search-input').value;
+  const query = document.getElementById('search-input').value.trim();
   if (!query) return;
+  const list = document.getElementById('search-results');
+  const note = (text) => {
+    const li = document.createElement('li');
+    const p = document.createElement('p');
+    p.textContent = text;
+    li.append(p);
+    list.replaceChildren(li);
+    list.hidden = false;
+  };
 
+  note('Searching…');
   try {
-    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}`);
-    const data = await res.json();
-    if (data && data.length > 0) {
-      const result = data[0];
-      map.setView([parseFloat(result.lat), parseFloat(result.lon)], 13);
-    } else {
-      alert('Location not found');
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(query)}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const results = await res.json();
+    if (!results.length) {
+      note('No places found. Try a different spelling or a nearby town.');
+      return;
     }
+    list.replaceChildren(...results.map((result) => {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = result.display_name;
+      btn.addEventListener('click', () => {
+        list.hidden = true;
+        selectLocation(parseFloat(result.lat), parseFloat(result.lon), result.display_name.split(',')[0]);
+      });
+      li.append(btn);
+      return li;
+    }));
   } catch (err) {
     console.error('Nominatim geocoder error', err);
+    note('Search is unavailable right now. You can still drag the map.');
   }
 }
 
 async function handleGenerateScene() {
-  const name = document.getElementById('scene-name-input').value.trim() || 'Custom Valley';
-  const selectBounds = selectionRect.getBounds();
-  const bbox = {
-    west: selectBounds.getWest(),
-    east: selectBounds.getEast(),
-    south: selectBounds.getSouth(),
-    north: selectBounds.getNorth()
-  };
+  const name = document.getElementById('scene-name-input').value.trim() || 'My Valley';
+  const bbox = selectedBbox;
 
   closeMapSelector();
   progressOverlay.classList.remove('hidden');
   const bar = document.getElementById('progress-bar-fill');
   const detail = document.getElementById('progress-detail');
 
+  buildAbort = new AbortController();
+  const { signal } = buildAbort;
+  bar.style.width = '0%';
+  document.getElementById('btn-cancel-build').hidden = false;
+
   try {
-    const sceneId = await downloadScene(bbox, name, (msg, pct) => {
+    const { id, warnings } = await downloadScene(bbox, name, (msg, pct) => {
       detail.textContent = msg;
       bar.style.width = `${pct}%`;
-    });
+    }, signal);
 
-    setTimeout(() => {
-      progressOverlay.classList.add('hidden');
-      renderSceneList();
-    }, 1000);
+    enter3DView(id, name);
+    if (warnings.length) showToast(`Built, but some data could not be downloaded: ${warnings.join('; ')}`, 8000);
   } catch (err) {
-    alert(`Scene generation failed: ${err.message}`);
+    if (signal.aborted) showToast('Build cancelled');
+    else alert(`Scene generation failed: ${err.message}\n\nCheck your connection and try again.`);
+  } finally {
+    buildAbort = null;
     progressOverlay.classList.add('hidden');
   }
 }
@@ -312,7 +405,8 @@ async function handleExportScene(id) {
     id: sceneData.id,
     name: sceneData.name,
     bbox: sceneData.bbox,
-    createdAt: sceneData.createdAt
+    createdAt: sceneData.createdAt,
+    savedViews: savedViews.list(id)
   }));
   zip.file('manifest.json', JSON.stringify(sceneData.manifest));
   zip.file('heights.bin', sceneData.heights);
@@ -331,16 +425,19 @@ async function handleExportScene(id) {
   link.href = URL.createObjectURL(content);
   link.download = `${sceneData.name.replace(/\s+/g, '_')}_3dscene.zip`;
   link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
 }
 
 async function handleImportScene(e) {
   const file = e.target.files[0];
+  e.target.value = ''; // so the same file can be picked again
   if (!file) return;
 
   progressOverlay.classList.remove('hidden');
+  document.getElementById('btn-cancel-build').hidden = true;
   const bar = document.getElementById('progress-bar-fill');
   const detail = document.getElementById('progress-detail');
-  
+
   detail.textContent = 'Parsing zip archive...';
   bar.style.width = '20%';
 
@@ -384,6 +481,7 @@ async function handleImportScene(e) {
     bar.style.width = '90%';
     detail.textContent = 'Saving scene locally...';
     await db.saveScene(importedScene);
+    if (meta.savedViews?.length) savedViews.save(meta.id, meta.savedViews);
     
     bar.style.width = '100%';
     setTimeout(() => {
@@ -396,20 +494,35 @@ async function handleImportScene(e) {
   }
 }
 
-async function handleDeleteScene(id) {
-  if (confirm('Are you sure you want to delete this scene?')) {
+async function handleDeleteScene({ id, name }) {
+  if (confirm(`Delete "${name}"? Its saved views are deleted too.`)) {
     await db.deleteScene(id);
+    savedViews.remove(id);
     renderSceneList();
   }
 }
 
+async function handleRenameScene({ id, name }) {
+  const next = prompt('Scene name', name)?.trim();
+  if (!next || next === name) return;
+  try {
+    await db.renameScene(id, next);
+  } catch (err) {
+    showToast(`Could not rename the scene: ${err.message}`, 5000);
+  }
+  renderSceneList();
+}
+
 // --- 3D View Transitions ---
 async function enter3DView(sceneId, sceneName) {
+  const token = ++loadToken;
   activeSceneId = sceneId;
   dashboard.classList.add('hidden');
   overlay.classList.remove('hidden');
   overlayTitle.textContent = sceneName;
   status.textContent = 'Loading terrain…';
+  status.classList.remove('error');
+  document.getElementById('overlay-actions').hidden = true;
   startBtn.textContent = 'Loading…';
   startBtn.classList.add('disabled');
   backToMenuBtn.style.display = 'block';
@@ -418,41 +531,51 @@ async function enter3DView(sceneId, sceneName) {
     // Reset previous Three.js objects
     cleanupThreeScene();
 
-    terrain = await Terrain.load((done, total) => {
-      status.textContent = `Loading terrain… ${done}/${total}`;
+    const loaded = await Terrain.load((done, total) => {
+      if (token === loadToken) status.textContent = `Loading terrain… ${done}/${total}`;
     }, sceneId);
+    if (token !== loadToken) { // the user went back while this was loading
+      disposeNode(loaded.group);
+      return;
+    }
+    terrain = loaded;
     scene.add(terrain.group);
 
     status.textContent = 'Growing the forest…';
     await new Promise((r) => setTimeout(r));
+    if (token !== loadToken) return;
 
     waterfalls = new Waterfalls(scene, terrain);
     forest = new Forest(scene, terrain);
-    weather = new Weather(scene);
+    weather = new Weather(scene, terrain);
     wildlife = new Wildlife(scene, terrain);
     village = new Village(scene, terrain);
+    await village.loading; // it clears trees off roads and roofs before any are grown
+    if (token !== loadToken) return;
     
     lighting = new Lighting({ renderer, scene, sky, terrain, forest, falls: waterfalls });
     lighting.weather = weather;
     lighting.village = village;
 
     controls = new ExploreControls(camera, renderer.domElement, terrain);
+    controls.dragLook = freePointer();
     controls.onModeChange = (mode) => {
       showToast(mode === 'walk' ? 'Walking — you are at eye height on the ground' : 'Flying');
       updateHint();
     };
 
-    // Calculate Spawn point
-    const bbox = terrain.m.bbox;
-    const lonCenter = (bbox.west + bbox.east) / 2;
-    const latCenter = (bbox.north + bbox.south) / 2;
-    const spawn = terrain.lonLatToWorld(lonCenter, latCenter);
-    spawn.y = terrain.heightAt(spawn.x, spawn.z) + 120;
-    camera.position.copy(spawn);
+    sceneMap = new SceneMap(terrain);
+    labels = new Labels(document.getElementById('labels'), terrain);
+    landmarks = buildPlaces(terrain, sceneId === 'yosemite');
+    refreshPlaces();
+    applySettings();
 
-    // Look slightly downward
-    const lookTarget = new THREE.Vector3(spawn.x, spawn.y - 10, spawn.z + 100);
-    controls.lookAt(lookTarget);
+    // Open on the scene's headline view: Tunnel View, or the highest peak
+    const first = landmarks.find((p) => p.kind === 'high')
+      ?? landmarks.reduce((a, b) => (b.kind === 'peak' && (a.kind !== 'peak' || b.pos.y > a.pos.y) ? b : a));
+    const spawn = viewFor(sceneId === 'yosemite' ? landmarks[0] : first, terrain);
+    camera.position.copy(spawn.pos);
+    controls.lookAt(spawn.look);
 
     forest.prewarm(camera);
 
@@ -460,12 +583,14 @@ async function enter3DView(sceneId, sceneName) {
     status.textContent = 'Real elevation data & satellite imagery — true to scale';
     startBtn.textContent = 'Click to explore';
     startBtn.classList.remove('disabled');
+    document.getElementById('overlay-actions').hidden = false;
 
     // Start tick loops
     clock.getDelta(); // reset clock
     renderer.setAnimationLoop(tickFrame);
 
   } catch (err) {
+    if (token !== loadToken) return;
     status.textContent = `Failed to load terrain data: ${err.message}`;
     status.classList.add('error');
     console.error(err);
@@ -473,12 +598,13 @@ async function enter3DView(sceneId, sceneName) {
 }
 
 function exit3DView() {
-  document.exitPointerLock();
+  loadToken++;
+  document.exitPointerLock?.();
   renderer.setAnimationLoop(null);
-  if (animationFrameId) cancelAnimationFrame(animationFrameId);
-  
+  panel.hide();
+
   cleanupThreeScene();
-  ambience.toggleMute(); // Ensure sound is disabled
+  ambience.stop();
 
   backToMenuBtn.style.display = 'none';
   overlay.classList.add('hidden');
@@ -508,17 +634,22 @@ function cleanupThreeScene() {
   wildlife = null;
   village = null;
   lighting = null;
+  controls?.dispose();
   controls = null;
+  labels?.setPlaces([]);
+  labels = null;
+  sceneMap = null;
+  landmarks = [];
+  places = [];
 }
 
 function disposeNode(node) {
+  if (node.isInstancedMesh) node.dispose();
   if (node.geometry) node.geometry.dispose();
-  if (node.material) {
-    if (Array.isArray(node.material)) {
-      node.material.forEach((m) => m.dispose());
-    } else {
-      node.material.dispose();
-    }
+  for (const material of [node.material].flat().filter(Boolean)) {
+    // satellite textures are by far the largest GPU allocation
+    if (material.map) material.map.dispose();
+    material.dispose();
   }
   if (node.children) {
     node.children.forEach(disposeNode);
@@ -535,27 +666,34 @@ function showToast(text, ms = 2600) {
 
 function updateHint() {
   if (!controls) return;
-  const look = usedFallback ? 'drag to look' : 'mouse to look';
-  hint.textContent =
-    controls.mode === 'fly'
-      ? `${look} · WASD move · Space/C up/down · Shift boost · scroll speed · F walk · L light · R weather · Esc menu`
-      : `${look} · WASD walk · Shift run · F fly · L light · R weather · Esc menu`;
+  const look = freePointer() ? 'Drag to look' : 'Mouse to look';
+  const mode = controls.mode === 'fly' ? 'Space/C up/down · scroll speed · F walk' : 'Shift run · F fly';
+  hint.textContent = `${look} · WASD move · ${mode} · G map & places · Esc all controls`;
+  document.querySelector('#toolbar [data-action="mode"]').textContent = controls.mode === 'fly' ? 'Walk' : 'Fly';
+}
+
+// True when the mouse is not captured: touch screens, the "Drag to look"
+// setting, or browsers that refuse pointer lock.
+function freePointer() {
+  return IS_TOUCH || settings.dragLook || usedFallback;
 }
 
 function setPlaying(playing) {
   document.body.classList.toggle('playing', playing);
-  overlay.classList.toggle('hidden', playing);
+  document.body.classList.toggle('free-pointer', freePointer());
+  controls?.setEnabled(playing);
+  overlay.classList.toggle('hidden', playing || panel.isOpen || !activeSceneId);
   if (!playing && ready) {
     status.textContent = 'Paused';
-    startBtn.textContent = 'Click to resume';
+    startBtn.textContent = IS_TOUCH ? 'Tap to resume' : 'Click to resume';
   }
   updateHint();
 }
 
 function enableFallbackLook() {
-  if (usedFallback) return;
+  if (usedFallback || !controls) return;
   usedFallback = true;
-  if (controls) controls.dragLook = true;
+  controls.dragLook = true;
   setPlaying(true);
   showToast('Mouse capture unavailable — hold and drag to look around', 4200);
 }
@@ -563,45 +701,195 @@ function enableFallbackLook() {
 function startExploring() {
   if (!ready) return;
   ambience.start();
-  if (usedFallback) {
+  if (freePointer()) {
     setPlaying(true);
     return;
   }
+  // Browsers refuse to re-capture the mouse for a moment after Esc
+  const refused = () => {
+    if (!lockEverWorked) return enableFallbackLook();
+    setPlaying(false);
+    status.textContent = 'One moment… click again';
+  };
   let request;
   try {
     request = renderer.domElement.requestPointerLock();
   } catch {
-    enableFallbackLook();
+    refused();
     return;
   }
-  Promise.resolve(request).catch(() => {
-    if (lockEverWorked) {
-      status.textContent = 'One moment… click again';
-    } else {
-      enableFallbackLook();
-    }
-  });
+  Promise.resolve(request).catch(refused);
 }
 
-overlay.addEventListener('click', startExploring);
+function openPanel(tab) {
+  if (!ready) return;
+  panel.open(tab);
+  setPlaying(false);
+  document.exitPointerLock?.();
+}
+
+// Everything a button or a key can trigger.
+function runAction(action) {
+  if (!ready) return;
+  switch (action) {
+    case 'map':
+    case 'settings': openPanel(action); break;
+    case 'pause': setPlaying(false); break;
+    case 'mode': controls.toggleMode(); break;
+    case 'light': showToast(lighting.cycle()); break;
+    case 'weather': showToast(weather.cycle()); break;
+    case 'sound': showToast(ambience.toggleMute() ? 'Sound off' : 'Sound on'); break;
+    case 'photo': takePhoto(); break;
+    case 'save': saveView(); break;
+    case 'labels':
+      setSetting('showLabels', !settings.showLabels);
+      document.querySelector('[data-setting="showLabels"]').checked = settings.showLabels;
+      showToast(settings.showLabels ? 'Place names on' : 'Place names off');
+      break;
+    case 'faster':
+    case 'slower':
+      controls.changeSpeed(action === 'faster');
+      showToast(`Fly speed ${fmtSpeed(controls.flySpeed)}`, 1200);
+      break;
+  }
+}
+
+function applySettings() {
+  const ratio = { low: 0.6, medium: 1, high: 2 }[settings.quality] ?? 2;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, ratio));
+  camera.fov = settings.fov;
+  camera.updateProjectionMatrix();
+  ambience.setVolume(settings.volume);
+  document.body.classList.toggle('no-minimap', !settings.showMinimap);
+  document.body.classList.toggle('no-labels', !settings.showLabels);
+  if (forest) forest.group.visible = settings.showTrees;
+  if (controls) controls.dragLook = freePointer();
+}
+
+// --- Places, saved views, photos ---
+function refreshPlaces() {
+  const saved = savedViews.list(activeSceneId).map((v) => ({
+    name: v.name, kind: 'saved', saved: v.id, angles: { yaw: v.yaw, pitch: v.pitch },
+    pos: new THREE.Vector3(v.x, v.y, v.z),
+  }));
+  places = [...saved, ...landmarks];
+  labels.setPlaces(landmarks);
+}
+
+function moveCamera(pos, angles) {
+  controls.flyTo(pos, angles);
+  if (REDUCED_MOTION.matches) {
+    controls.skipFlight();
+    controls.update(0);
+    forest.prewarm(camera);
+  }
+  panel.hide();
+  startExploring();
+}
+
+function goToPlace(place) {
+  if (place.saved) {
+    moveCamera(place.pos, place.angles);
+  } else {
+    const { pos, look } = viewFor(place, terrain);
+    moveCamera(pos, controls.anglesTo(pos, look));
+  }
+  showToast(place.name);
+}
+
+// Arrive above a clicked map point, still facing the same way.
+function goToPoint(x, z) {
+  const pos = new THREE.Vector3(x, 0, z);
+  terrain.clampToBounds(pos);
+  pos.y = terrain.heightAt(pos.x, pos.z) + 150;
+  moveCamera(pos, { yaw: controls.yaw, pitch: -0.15 });
+}
+
+function saveView() {
+  const views = savedViews.list(activeSceneId);
+  const taken = new Set(views.map((v) => v.name));
+  let n = 1;
+  while (taken.has(`View ${n}`)) n++;
+  const { x, y, z } = camera.position;
+  const view = { id: crypto.randomUUID?.() ?? String(Date.now()), name: `View ${n}`, x, y, z, yaw: controls.yaw, pitch: controls.pitch };
+  if (!savedViews.save(activeSceneId, [view, ...views])) {
+    showToast('Could not save: this browser is blocking local storage', 4000);
+    return;
+  }
+  refreshPlaces();
+  showToast(`Saved as "${view.name}". Find it under Map & places.`);
+}
+
+function takePhoto() {
+  // copy the canvas in the same task as the render, before the browser clears it
+  renderer.render(scene, camera);
+  const src = renderer.domElement;
+  const out = document.createElement('canvas');
+  out.width = src.width;
+  out.height = src.height;
+  const ctx = out.getContext('2d');
+  ctx.drawImage(src, 0, 0);
+  const size = Math.max(10, Math.round(out.height / 80));
+  ctx.font = `${size}px sans-serif`;
+  ctx.textAlign = 'right';
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  ctx.shadowColor = '#000';
+  ctx.shadowBlur = 4;
+  ctx.fillText('Imagery: Esri · Elevation: AWS Terrain Tiles · Tree cover: © ESA WorldCover 2021 · © OpenStreetMap', out.width - size, out.height - size);
+  out.toBlob((blob) => {
+    if (!blob) return showToast('Could not save the photo');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = `${overlayTitle.textContent.replace(/[^\p{L}\p{N}]+/gu, '_')}_${Date.now()}.png`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    showToast('Photo saved to your downloads');
+  }, 'image/png');
+}
+
+overlay.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-action]')) startExploring();
+});
 
 document.addEventListener('pointerlockchange', () => {
   const locked = document.pointerLockElement === renderer.domElement;
   if (locked) lockEverWorked = true;
-  setPlaying(locked);
+  if (locked && !ready) return document.exitPointerLock();
+  // losing the lock only pauses when the lock was what we were playing with
+  if (locked || !freePointer()) setPlaying(locked);
 });
 document.addEventListener('pointerlockerror', () => {
   if (!lockEverWorked) enableFallbackLook();
+  else if (!panel.isOpen) setPlaying(false);
 });
 
 window.addEventListener('keydown', (e) => {
-  if (e.code === 'Escape' && usedFallback) setPlaying(false);
-  if (!lighting) return;
-  if (e.code === 'KeyL') showToast(lighting.cycle());
+  if (!ready) return;
+  if (e.code === 'Escape') {
+    if (panel.isOpen) {
+      panel.hide();
+      setPlaying(false); // the browser won't re-capture the mouse from Esc
+    } else if (freePointer()) setPlaying(false);
+    else document.exitPointerLock();
+    return;
+  }
+  // leave browser shortcuts and form fields alone
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.target.closest?.('input, select')) return;
+  if (panel.isOpen) {
+    if (e.code === 'KeyG' || e.code === 'KeyO') {
+      const tab = e.code === 'KeyG' ? 'map' : 'settings';
+      if (panel.tab === tab) panel.close();
+      else panel.open(tab);
+    }
+    return;
+  }
+  const action = {
+    KeyL: 'light', KeyR: 'weather', KeyM: 'sound', KeyG: 'map', KeyO: 'settings',
+    KeyP: 'photo', KeyB: 'save', KeyT: 'labels',
+  }[e.code];
+  if (action) runAction(action);
   const n = e.code.match(/^Digit([1-5])$/);
   if (n) showToast(lighting.set(Number(n[1]) - 1));
-  if (e.code === 'KeyR' && weather) showToast(weather.cycle());
-  if (e.code === 'KeyM') showToast(ambience.toggleMute() ? 'Sound off' : 'Sound on');
 });
 
 // --- Main Simulation Loop ---
@@ -622,18 +910,22 @@ function tick(dt) {
   wildlife.update(dt, camera, lighting.night, storm);
   village.update(dt, lighting.night, weather.mod.snow);
   renderer.render(scene, camera);
+  if (settings.showLabels) labels.update(camera);
 
   hudTimer -= dt;
   if (hudTimer <= 0) {
     hudTimer = 0.15;
-    const alt = camera.position.y.toFixed(0);
     const aglNum = camera.position.y - terrain.heightAt(camera.position.x, camera.position.z);
-    const agl = aglNum.toFixed(0);
-    const wx = weather.current === 'clear' ? '' : `  ·  ${weather.label}`;
+    const conditions = `${lighting.label} · ${weather.label}`;
+    const heading = headingLabel(controls.yaw);
     hud.textContent =
       controls.mode === 'fly'
-        ? `FLY  ${controls.flySpeed.toFixed(0)} m/s  alt ${alt} m (${agl} m above ground)  ·  ${lighting.label}${wx}`
-        : `WALK  elev ${alt} m  ·  ${lighting.label}${wx}`;
+        ? `Flying ${fmtSpeed(controls.flySpeed)} · ${heading}\n${fmtHeight(camera.position.y)} · ${fmtHeight(aglNum)} above ground\n${conditions}`
+        : `Walking · ${heading}\nElevation ${fmtHeight(camera.position.y)}\n${conditions}`;
+    if (document.body.classList.contains('playing')) {
+      if (settings.showLabels) labels.refresh(camera);
+      if (settings.showMinimap) sceneMap.drawMini(minimap, camera, controls.yaw, aglNum, places);
+    }
     const speed = prev ? prev.distanceTo(camera.position) / Math.max(dt, 1e-4) : 0;
     ambience.update(waterfalls.nearest(camera.position), aglNum, speed, {
       night: lighting.night,
@@ -643,6 +935,22 @@ function tick(dt) {
       windAud: weather.mod.windAud,
     });
   }
+}
+
+function headingLabel(yaw) {
+  const deg = Math.round(((-yaw * 180 / Math.PI) % 360 + 360) % 360) % 360;
+  const names = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  return `${names[Math.round(deg / 45) % 8]} ${deg}°`;
+}
+
+// The scripts in tools/ drive the app through this handle.
+if (import.meta.env.DEV) {
+  Object.defineProperty(window, '__app', {
+    get: () => ({
+      renderer, scene, camera, terrain, forest, village, weather, wildlife,
+      lighting, controls, places, falls: waterfalls,
+    }),
+  });
 }
 
 // --- Distance Calculation Helper ---

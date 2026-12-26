@@ -50,6 +50,10 @@ const PRESETS = [
   },
 ];
 
+// The presets' fogTop values are tuned to Yosemite's floor; custom scenes shift
+// them to their own, so dawn mist pools in the valley at any elevation.
+const YOSEMITE_FLOOR = 1190;
+
 const VALLEY_FOG_DENSITY = 3.2e-4; // per meter at full strength
 
 // What the weather contributes when there is no weather system / clear skies.
@@ -70,6 +74,7 @@ export class Lighting {
     this.village = null;
     this.index = 1; // midday
     this.night = 0; // 0 day .. 1 deep night (drives windows, headlights, crickets)
+    this.fogShift = terrain.customSceneData ? terrain.floorHeight() - YOSEMITE_FLOOR : 0;
     this.stars = makeStars();
     scene.add(this.stars);
 
@@ -169,7 +174,7 @@ export class Lighting {
     A.uAtmoGlow.value = s.glow * m.glowMul;
     A.uAtmoHaze.value = s.haze * m.hazeMul;
     A.uAtmoValleyFog.value = s.valleyFog * VALLEY_FOG_DENSITY + m.vfAdd;
-    A.uAtmoFogTop.value = s.fogTop;
+    A.uAtmoFogTop.value = s.fogTop + this.fogShift;
     A.uAtmoRelight.value = s.relight * (1 - 0.55 * m.grey); // flat light under clouds
     A.uAtmoSnow.value = m.snow;
     A.uAtmoWet.value = m.wet;
