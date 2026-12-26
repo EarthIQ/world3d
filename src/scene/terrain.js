@@ -2,12 +2,10 @@ import * as THREE from 'three';
 import { attachAtmo } from './atmosphere.js';
 import { db } from '../data/db.js';
 
-// Loads the pre-built Yosemite dataset (see tools/data/fetch-terrain.mjs) and
-// builds chunked terrain meshes in a local metric frame:
+// Loads a saved scene and builds chunked terrain meshes in a local metric frame:
 //   +X east, +Z south, +Y up (meters above sea level), origin at grid center.
 //
-// Valley-core chunks are meshed at full DEM resolution (~7.6 m), outer chunks
-// at half resolution; short skirts around every chunk hide the LOD seams.
+// Short skirts around every chunk hide the seams between them.
 export class Terrain {
   constructor(manifest, heights, forest) {
     this.m = manifest;
@@ -22,30 +20,18 @@ export class Terrain {
   }
 
   static async load(onProgress, sceneId) {
-    let manifest, heightsBuf, forest, customSceneData = null;
+    const sceneData = await db.getScene(sceneId);
+    if (!sceneData) throw new Error('Scene not found in database');
+    const { manifest } = sceneData;
+    const forest = await decodeForestMask(sceneData.forest);
 
-    if (sceneId && sceneId !== 'yosemite') {
-      customSceneData = await db.getScene(sceneId);
-      if (!customSceneData) throw new Error('Scene not found in database');
-      manifest = customSceneData.manifest;
-      heightsBuf = customSceneData.heights;
-      forest = await decodeForestMask(customSceneData.forest);
-    } else {
-      const forestBlob = await fetch('data/forest.png').then((r) => r.blob());
-      [manifest, heightsBuf, forest] = await Promise.all([
-        fetch('data/manifest.json').then((r) => r.json()),
-        fetch('data/heights.bin').then((r) => r.arrayBuffer()),
-        decodeForestMask(forestBlob),
-      ]);
-    }
-
-    const enc = new Uint16Array(heightsBuf);
+    const enc = new Uint16Array(sceneData.heights);
     const heights = new Float32Array(enc.length);
     for (let i = 0; i < enc.length; i++) {
       heights[i] = enc[i] * manifest.heightScale + manifest.heightOffset;
     }
     const terrain = new Terrain(manifest, heights, forest);
-    terrain.customSceneData = customSceneData;
+    terrain.sceneData = sceneData;
     await terrain.buildChunks(onProgress);
     return terrain;
   }
@@ -54,31 +40,26 @@ export class Terrain {
     const loader = new THREE.TextureLoader();
     let done = 0;
     const total = this.m.chunks.length;
-    const jobs = this.m.chunks.map((chunk) => {
-      let url;
-      let isBlob = false;
-      if (this.customSceneData && this.customSceneData.textures) {
-        const blob = this.customSceneData.textures[`${chunk.cx}_${chunk.cy}`];
-        if (blob) {
-          url = URL.createObjectURL(blob);
-          isBlob = true;
-        }
+    const jobs = this.m.chunks.map(async (chunk) => {
+      const blob = this.sceneData.textures[`${chunk.cx}_${chunk.cy}`];
+      let tex;
+      if (blob) {
+        const url = URL.createObjectURL(blob);
+        tex = await loader.loadAsync(url).finally(() => URL.revokeObjectURL(url));
+      } else { // an imported zip can lack some imagery: plain ground instead
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 4;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#6e7060';
+        ctx.fillRect(0, 0, 4, 4);
+        tex = new THREE.CanvasTexture(canvas);
       }
-      if (!url) {
-        url = `data/tex/${chunk.cx}_${chunk.cy}.jpg`;
-      }
-
-      return loader.loadAsync(url).then((tex) => {
-        if (isBlob) {
-          URL.revokeObjectURL(url);
-        }
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = 8;
-        const mesh = this.buildChunkMesh(chunk, tex);
-        mesh.userData.chunk = chunk;
-        this.group.add(mesh);
-        onProgress?.(++done, total);
-      });
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 8;
+      const mesh = this.buildChunkMesh(chunk, tex);
+      mesh.userData.chunk = chunk;
+      this.group.add(mesh);
+      onProgress?.(++done, total);
     });
     await Promise.all(jobs);
   }

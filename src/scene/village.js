@@ -2,14 +2,12 @@ import * as THREE from 'three';
 import { attachAtmo, ATMO, ATMO_FOG_PARS } from './atmosphere.js';
 import { roadStyle, chainWays, carriesTraffic } from '../data/roads.js';
 
-// The human layer, from real OpenStreetMap data (tools/data/fetch-osm.mjs):
+// The human layer, from real OpenStreetMap data:
 //   · road centerlines draped over the DEM as ribbons — they overlay the roads
 //     already visible in the satellite imagery, so alignment is free. Width,
 //     surface and lane markings follow each road's OSM tags (see roads.js)
-//   · building footprints (Yosemite Village, Curry Village, the Ahwahnee)
-//     extruded into simple shaded blocks, with warm windows after dark
-//   · slow traffic on the valley's long roads (25 mph, like the real speed
-//     limit), instanced two-box cars that switch their headlights on at night
+//   · building footprints extruded into simple shaded blocks, with warm windows after dark
+//   · slow traffic on the long roads (25 mph), instanced two-box cars that switch their headlights on at night
 // Everything merges into six draw calls total.
 
 const SAMPLE = 12;         // meters between draped road samples
@@ -33,14 +31,7 @@ export class Village {
   }
 
   async load() {
-    let data;
-    if (this.terrain.customSceneData && this.terrain.customSceneData.osm) {
-      data = this.terrain.customSceneData.osm;
-    } else {
-      try {
-        data = await fetch('data/osm.json').then((r) => (r.ok ? r.json() : null));
-      } catch { /* offline build without the OSM bake */ }
-    }
+    const data = this.terrain.sceneData.osm;
     if (!data) return;
     this.buildRoads(data.roads);
     this.buildBuildings(data.buildings);
@@ -85,13 +76,9 @@ export class Village {
     const markings = [];  // line style, one-way, wheel ruts, bridge
     const index = [];
     const dir = new THREE.Vector2();
-    const isDefault = !this.terrain.customSceneData;
 
     for (const road of roads) {
-      const style = roadStyle(
-        // Yosemite's "Old ..." roads are historic wagon tracks, never paved
-        isDefault && /^Old /.test(road.name) && !road.surface ? { ...road, surface: 'dirt' } : road
-      );
+      const style = roadStyle(road);
       const { width, rank } = style;
       // higher classes sit slightly higher, so crossings don't flicker
       const lift = ROAD_LIFT + rank * 0.05;
@@ -137,7 +124,6 @@ export class Village {
     // Cars follow whole roads, however often the surface or lanes change.
     this.carPathCandidates = [];
     for (const road of chainWays(roads.filter((r) => carriesTraffic(r) && roadStyle(r).width >= 5), ['name', 'type'])) {
-      if (isDefault && /^Old /.test(road.name)) continue;
       for (const run of this.drapedRuns(road.pts)) {
         let length = 0;
         for (let i = 1; i < run.length; i++) length += run[i].distanceTo(run[i - 1]);

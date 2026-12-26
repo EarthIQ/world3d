@@ -6,7 +6,9 @@
   --bg-panel-hover: #161c26;
   --border-color: #222b38;
   --accent: #3b82f6;
-  --accent-hover: #2563eb;
+  --primary: #f5b041; /* main action buttons */
+  --primary-hover: #ffc566;
+  --on-primary: #1d1404;
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
   --danger: #ef4444;
@@ -36,12 +38,7 @@ canvas {
   position: fixed;
   inset: 0;
   z-index: 20;
-  background: radial-gradient(circle at top, #0f1624 0%, #07090e 100%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 40px 20px;
+  background: var(--bg-main);
   overflow-y: auto;
 }
 
@@ -50,142 +47,222 @@ canvas {
 }
 
 .dashboard-container {
+  position: relative;
   width: 100%;
-  max-width: 900px;
-  background: rgba(15, 19, 26, 0.75);
-  border: 1px solid var(--border-color);
-  border-radius: 24px;
-  padding: 40px;
-  backdrop-filter: blur(20px);
-  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+  min-height: 100%;
+  padding: clamp(48px, 12vh, 120px) max(24px, calc((100% - 1080px) / 2)) 64px;
 }
 
-.header {
-  text-align: center;
-  margin-bottom: 35px;
+/* contour lines, fading out behind the text and the scene list */
+.dashboard-container::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: min(760px, 100%);
+  background: url('./contours.svg') right top / cover no-repeat;
+  opacity: 0.5;
+  mask-image: linear-gradient(to right, transparent 15%, #000 85%), linear-gradient(#000 35%, transparent);
+  mask-composite: intersect;
+  pointer-events: none;
 }
 
-.header h1 {
-  font-size: 38px;
+.dashboard-container > * {
+  position: relative;
+}
+
+.hero {
+  max-width: 620px;
+  margin-bottom: 72px;
+}
+
+.hero h1 {
+  font-size: clamp(32px, 5vw, 52px);
   font-weight: 700;
-  margin: 0 0 10px 0;
-  letter-spacing: -0.5px;
-  background: linear-gradient(135deg, #60a5fa 0%, #3b82f6 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  margin: 0 0 18px;
+  text-wrap: balance;
 }
 
-.header p {
+.hero p {
   color: var(--text-secondary);
-  font-size: 16px;
-  margin: 0;
+  font-size: 18px;
+  line-height: 1.6;
+  margin: 0 0 32px;
+  max-width: 34em;
 }
 
-.dashboard-actions {
+.hero-actions {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 30px;
-  gap: 15px;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
-.btn {
-  font-family: inherit;
-  font-size: 15px;
+#dashboard h2 {
+  font-size: 20px;
   font-weight: 600;
-  padding: 12px 24px;
-  border-radius: 12px;
-  border: none;
+  margin: 0 0 18px;
+}
+
+#scene-empty h2 {
+  margin-bottom: 8px;
+}
+
+#scene-empty p {
+  color: var(--text-secondary);
+  font-size: 15px;
+  line-height: 1.6;
+  max-width: 36em;
+  margin: 0 0 20px;
+}
+
+#start-chips {
+  gap: 10px;
+}
+
+#start-chips button {
+  font-size: 14px;
+  font-weight: 500;
+  padding: 10px 16px;
+}
+
+/* Buttons, shared by every screen */
+.btn {
+  font: 600 14px/20px 'Plus Jakarta Sans', sans-serif;
+  color: var(--text-primary);
+  padding: 9px 16px;
+  border: 1px solid transparent;
+  border-radius: 10px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  white-space: nowrap;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.btn svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.btn-large {
+  font-size: 16px;
+  padding: 13px 22px;
+  border-radius: 12px;
 }
 
 .btn-primary {
-  background: var(--accent);
-  color: #fff;
+  background: var(--primary);
+  color: var(--on-primary);
 }
 
-.btn-primary:hover {
-  background: var(--accent-hover);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+.btn-primary:hover:not(:disabled) {
+  background: var(--primary-hover);
 }
 
 .btn-secondary {
-  background: var(--bg-panel-hover);
-  border: 1px solid var(--border-color);
+  background: #18202c;
+  border-color: #303c4e;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: #222d3d;
+  border-color: #46566d;
+}
+
+.btn-icon {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  background: none;
+  color: var(--text-secondary);
+}
+
+.btn-icon:hover {
+  background: #222d3d;
   color: var(--text-primary);
 }
 
-.btn-secondary:hover {
-  background: #1e293b;
-  border-color: #334155;
-}
-
-.btn-danger {
-  background: rgba(239, 68, 68, 0.15);
-  color: #f87171;
-  padding: 8px 14px;
-  font-size: 13px;
-  border: 1px solid rgba(239, 68, 68, 0.3);
-}
-
 .btn-danger:hover {
-  background: var(--danger);
-  color: #fff;
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
 }
 
 .scene-list {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 16px;
-  max-height: 400px;
-  overflow-y: auto;
-  padding-right: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 20px;
 }
 
 .scene-card {
+  position: relative;
   background: var(--bg-panel);
   border: 1px solid var(--border-color);
   border-radius: 16px;
-  padding: 20px;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  transition: all 0.2s;
+  overflow: hidden;
+  transition: border-color 0.15s;
 }
 
 .scene-card:hover {
-  border-color: #334155;
+  border-color: #46566d;
+}
+
+.scene-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
   background: var(--bg-panel-hover);
 }
 
 .scene-info {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  padding: 16px;
 }
 
 .scene-title {
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 600;
-  margin: 0;
+  margin: 0 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .scene-meta {
   font-size: 13px;
   color: var(--text-secondary);
-  display: flex;
-  gap: 15px;
+  margin: 0;
 }
 
 .scene-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 4px;
+  margin-top: 16px;
+}
+
+/* clicking anywhere on the card explores it; the icon buttons sit above that */
+.scene-explore {
+  margin-right: auto;
+}
+
+.scene-explore::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.scene-actions .btn-icon {
+  position: relative;
+  z-index: 1;
 }
 
 /* Map Bounding Box Selector Modal */
@@ -438,8 +515,8 @@ kbd {
 #start {
   margin-top: 10px;
   font-size: 16px;
-  color: #fff;
-  background: var(--accent);
+  color: var(--on-primary);
+  background: var(--primary);
   padding: 12px 36px;
   border-radius: 999px;
   transition: transform 0.1s, opacity 0.2s;

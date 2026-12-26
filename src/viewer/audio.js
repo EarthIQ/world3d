@@ -1,6 +1,5 @@
-// Procedural ambience, no audio assets: filtered noise shaped into waterfall
-// roar (swells as you approach a fall), high-altitude wind, and rain patter;
-// plus synthesized wildlife — songbird chirps near the forest by day, a rare
+// Procedural ambience, no audio assets: filtered noise shaped into
+// high-altitude wind and rain patter; plus synthesized wildlife — songbird chirps near the forest by day, a rare
 // red-tailed-hawk cry at altitude, and cricket trills on the valley floor at
 // night. Starts on the first user gesture (browser autoplay policy); M toggles.
 
@@ -39,23 +38,6 @@ export class Ambience {
     this.master.gain.value = this.muted ? 0 : this.volume;
     this.master.connect(ctx.destination);
 
-    // waterfall: deep rumble + spray hiss
-    this.fallGain = ctx.createGain();
-    this.fallGain.gain.value = 0;
-    const rumble = ctx.createBiquadFilter();
-    rumble.type = 'lowpass';
-    rumble.frequency.value = 320;
-    rumble.Q.value = 0.4;
-    const hiss = ctx.createBiquadFilter();
-    hiss.type = 'bandpass';
-    hiss.frequency.value = 2400;
-    hiss.Q.value = 0.5;
-    const hissGain = ctx.createGain();
-    hissGain.gain.value = 0.35;
-    noise.connect(rumble).connect(this.fallGain);
-    noise.connect(hiss).connect(hissGain).connect(this.fallGain);
-    this.fallGain.connect(this.master);
-
     // wind: soft band of noise, louder when flying fast or high above ground
     this.windGain = ctx.createGain();
     this.windGain.gain.value = 0;
@@ -65,7 +47,7 @@ export class Ambience {
     wind.Q.value = 0.3;
     noise.connect(wind).connect(this.windGain).connect(this.master);
 
-    // rain: broadband patter, high-passed so it doesn't muddy the falls
+    // rain: broadband patter, high-passed to keep it light
     this.rainGain = ctx.createGain();
     this.rainGain.gain.value = 0;
     const rainHi = ctx.createBiquadFilter();
@@ -111,6 +93,15 @@ export class Ambience {
 
   _applyGain() {
     this.master?.gain.setTargetAtTime(this.muted ? 0 : this.volume, this.ctx.currentTime, 0.1);
+  }
+
+  // The same sound as the speakers get, as a stream for recording video.
+  stream() {
+    if (!this.tap) {
+      this.tap = this.ctx.createMediaStreamDestination();
+      this.master.connect(this.tap);
+    }
+    return this.tap.stream;
   }
 
   // Silence everything when leaving a scene; start() picks up again.
@@ -168,21 +159,13 @@ export class Ambience {
     osc.stop(t0 + 1.5);
   }
 
-  // fallInfo: nearest waterfall (drop scales loudness); agl: meters above
-  // ground; speed: movement m/s; env: {night, rain, snow, forest, windAud}
-  update(fallInfo, agl, speed, env) {
+  // agl: meters above ground; speed: movement m/s; env: {night, rain, snow, forest, windAud}
+  update(agl, speed, env) {
     if (env) this.env = { ...this.env, ...env, agl };
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
     const e = this.env;
     this._t += 0.15; // called on the HUD tick
-
-    let fall = 0;
-    if (fallInfo) {
-      const reach = 120 + fallInfo.fall.drop * 1.6; // big falls carry further
-      fall = Math.min(1, reach / Math.max(fallInfo.d, 25)) ** 2 * 0.5;
-    }
-    this.fallGain.gain.setTargetAtTime(fall, t, 0.35);
 
     const wind = (Math.min(1, speed / 600) * 0.12 + Math.min(1, Math.max(0, agl - 60) / 900) * 0.05
                  + (e.windAud - 1) * 0.035) * Math.max(1, e.windAud * 0.7);

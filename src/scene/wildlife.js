@@ -3,26 +3,15 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attachAtmo } from './atmosphere.js';
 
 // Ambient wildlife, kept deliberately sparse:
-//   · ravens soaring on the updrafts where they actually ride them — the
-//     El Capitan face, the Yosemite Falls amphitheater, Glacier Point — slow
+//   · ravens soaring on the updrafts over the middle of the scene — slow
 //     circles with banking, occasional wing-flap bursts in the vertex shader
-//   · small mule-deer herds grazing the real valley meadows (El Capitan,
-//     Cook's, Ahwahnee), placed only where the forest mask says it's open
+//   · a small mule-deer herd, placed only where the forest mask says it's open
 //     ground; simple graze → look up → amble behavior
 // Both are single-digit draw calls: one InstancedMesh for all birds, one for
 // deer bodies, one for deer heads (separate so heads can dip to graze).
 
-const SOAR_SPOTS = [
-  { lon: -119.6345, lat: 37.7295, agl: 420, n: 7 },  // El Capitan face
-  { lon: -119.5962, lat: 37.7515, agl: 520, n: 6 },  // Yosemite Falls amphitheater
-  { lon: -119.5730, lat: 37.7300, agl: 480, n: 5 },  // Glacier Point rim
-];
-
-const MEADOWS = [
-  { lon: -119.6318, lat: 37.7232, n: 6 },  // El Capitan Meadow
-  { lon: -119.5972, lat: 37.7452, n: 5 },  // Cook's Meadow
-  { lon: -119.5795, lat: 37.7468, n: 4 },  // Ahwahnee Meadow
-];
+const BIRDS = 6, SOAR_HEIGHT = 300; // meters above ground
+const DEER = 5;
 
 export class Wildlife {
   constructor(scene, terrain) {
@@ -43,26 +32,15 @@ export class Wildlife {
 
   makeBirds() {
     const flock = [];
-    const activeSpots = SOAR_SPOTS.filter(spot => {
-      const c = this.terrain.lonLatToWorld(spot.lon, spot.lat);
-      return Math.abs(c.x) < this.terrain.halfW && Math.abs(c.z) < this.terrain.halfH;
-    });
-    if (activeSpots.length === 0) {
-      activeSpots.push({ lon: undefined, lat: undefined, worldX: 0, worldZ: 0, agl: 300, n: 6 });
-    }
-
-    for (const spot of activeSpots) {
-      const c = spot.lon !== undefined ? this.terrain.lonLatToWorld(spot.lon, spot.lat) : new THREE.Vector3(spot.worldX, 0, spot.worldZ);
-      const baseY = this.terrain.heightAt(c.x, c.z) + spot.agl;
-      for (let i = 0; i < spot.n; i++) {
-        flock.push({
-          cx: c.x, cz: c.z, baseY,
-          r: 50 + Math.random() * 110,
-          ang: Math.random() * Math.PI * 2,
-          angSpeed: (0.07 + Math.random() * 0.08) * (Math.random() < 0.5 ? 1 : -1),
-          ph: Math.random() * Math.PI * 2,
-        });
-      }
+    const baseY = this.terrain.heightAt(0, 0) + SOAR_HEIGHT;
+    for (let i = 0; i < BIRDS; i++) {
+      flock.push({
+        cx: 0, cz: 0, baseY,
+        r: 50 + Math.random() * 110,
+        ang: Math.random() * Math.PI * 2,
+        angSpeed: (0.07 + Math.random() * 0.08) * (Math.random() < 0.5 ? 1 : -1),
+        ph: Math.random() * Math.PI * 2,
+      });
     }
 
     const geo = makeBirdGeometry();
@@ -96,34 +74,21 @@ export class Wildlife {
 
   makeDeer() {
     const herd = [];
-    const activeMeadows = MEADOWS.filter(m => {
-      const c = this.terrain.lonLatToWorld(m.lon, m.lat);
-      return Math.abs(c.x) < this.terrain.halfW && Math.abs(c.z) < this.terrain.halfH;
-    });
-    if (activeMeadows.length === 0) {
-      activeMeadows.push({ lon: undefined, lat: undefined, worldX: 0, worldZ: 0, n: 5 });
-    }
-
-    for (const m of activeMeadows) {
-      const c = m.lon !== undefined ? this.terrain.lonLatToWorld(m.lon, m.lat) : new THREE.Vector3(m.worldX, 0, m.worldZ);
-      let placed = 0;
-      for (let tries = 0; tries < 60 && placed < m.n; tries++) {
-        const a = Math.random() * Math.PI * 2;
-        const r = Math.random() * 55;
-        const x = c.x + Math.cos(a) * r;
-        const z = c.z + Math.sin(a) * r;
-        if (this.terrain.forestAt(x, z) > 0.25) continue; // open meadow only
-        herd.push({
-          cx: c.x, cz: c.z, x, z,
-          yaw: Math.random() * Math.PI * 2,
-          state: 'graze',
-          timer: 2 + Math.random() * 8,
-          headPitch: 1.9,
-          targetPitch: 1.9,
-          scale: 0.85 + Math.random() * 0.25,
-        });
-        placed++;
-      }
+    for (let tries = 0; tries < 60 && herd.length < DEER; tries++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * 55;
+      const x = Math.cos(a) * r;
+      const z = Math.sin(a) * r;
+      if (this.terrain.forestAt(x, z) > 0.25) continue; // open meadow only
+      herd.push({
+        cx: 0, cz: 0, x, z,
+        yaw: Math.random() * Math.PI * 2,
+        state: 'graze',
+        timer: 2 + Math.random() * 8,
+        headPitch: 1.9,
+        targetPitch: 1.9,
+        scale: 0.85 + Math.random() * 0.25,
+      });
     }
 
     const { body, head } = makeDeerGeometry();

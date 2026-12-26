@@ -19,110 +19,83 @@ export function initSceneList(onOpen) {
 }
 
 export async function renderSceneList() {
-  const cards = [createSceneCard({
-    id: 'yosemite',
-    name: 'Yosemite Valley (Default)',
-    bbox: { west: -119.78, east: -119.48, south: 37.66, north: 37.79 },
-    createdAt: new Date('2026-01-01').getTime(),
-    isDefault: true
-  })];
-
-  // Add custom scenes from IndexedDB, newest first
+  let scenes = [];
   try {
-    const customScenes = await db.listScenes();
-    customScenes.sort((a, b) => b.createdAt - a.createdAt);
-    cards.push(...customScenes.map(createSceneCard));
-    if (!customScenes.length) {
-      const empty = document.createElement('p');
-      empty.className = 'scene-empty';
-      empty.textContent = 'Scenes you build or import appear here. They are stored in this browser.';
-      cards.push(empty);
-    }
+    scenes = await db.listScenes();
   } catch (err) {
     console.error(err);
     showToast('Saved scenes are unavailable: this browser is blocking local storage', 5000);
   }
-  sceneList.replaceChildren(...cards);
+  scenes.sort((a, b) => b.createdAt - a.createdAt); // newest first
+  sceneList.replaceChildren(...scenes.map(createSceneCard));
+  document.getElementById('scenes').hidden = !scenes.length;
+  document.getElementById('scene-empty').hidden = scenes.length > 0;
 }
 
+const ICONS = {
+  rename: 'M4 20h4L19 9l-4-4L4 16v4ZM12.5 7.5l4 4',
+  export: 'M12 15V4M7.5 8.5 12 4l4.5 4.5M4.5 19.5h15',
+  delete: 'M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5M10.5 11v5M13.5 11v5',
+};
+
 function createSceneCard(sceneData) {
-  const card = document.createElement('div');
+  const card = document.createElement('article');
   card.className = 'scene-card';
 
   const thumb = document.createElement('img');
   thumb.className = 'scene-thumb';
   thumb.alt = '';
-  if (sceneData.isDefault) {
-    thumb.src = 'data/tex/3_2.jpg';
-  } else if (sceneData.thumbnail) {
+  if (sceneData.thumbnail) {
     thumb.src = URL.createObjectURL(sceneData.thumbnail);
     thumb.onload = thumb.onerror = () => URL.revokeObjectURL(thumb.src);
   }
-  card.appendChild(thumb);
-
-  const info = document.createElement('div');
-  info.className = 'scene-info';
 
   const title = document.createElement('h3');
   title.className = 'scene-title';
-  title.textContent = sceneData.name;
-  info.appendChild(title);
+  title.textContent = title.title = sceneData.name;
 
-  const meta = document.createElement('div');
+  const { south, west, north, east } = sceneData.bbox;
+  const width = distanceKm(south, west, south, east);
+  const height = distanceKm(south, west, north, west);
+  const meta = document.createElement('p');
   meta.className = 'scene-meta';
-  
-  const width = distanceKm(sceneData.bbox.south, sceneData.bbox.west, sceneData.bbox.south, sceneData.bbox.east);
-  const height = distanceKm(sceneData.bbox.south, sceneData.bbox.west, sceneData.bbox.north, sceneData.bbox.west);
-  const sizeText = `${width.toFixed(1)} x ${height.toFixed(1)} km`;
+  meta.textContent = [
+    `${width.toFixed(1)} × ${height.toFixed(1)} km`,
+    `${(sceneData.sizeEstimate / (1024 * 1024)).toFixed(1)} MB`,
+    new Date(sceneData.createdAt).toLocaleDateString(),
+  ].join(' · ');
 
-  const sizeMeta = document.createElement('span');
-  sizeMeta.textContent = `Size: ${sizeText}`;
-  meta.appendChild(sizeMeta);
-
-  if (sceneData.sizeEstimate) {
-    const mbMeta = document.createElement('span');
-    mbMeta.textContent = `Disk: ${(sceneData.sizeEstimate / (1024 * 1024)).toFixed(1)} MB`;
-    meta.appendChild(mbMeta);
-  }
-
-  const dateMeta = document.createElement('span');
-  dateMeta.textContent = new Date(sceneData.createdAt).toLocaleDateString();
-  meta.appendChild(dateMeta);
-
-  info.appendChild(meta);
-  card.appendChild(info);
+  // The Explore button's click area covers the whole card (see .scene-explore)
+  const exploreBtn = document.createElement('button');
+  exploreBtn.className = 'btn btn-secondary scene-explore';
+  exploreBtn.textContent = 'Explore';
+  exploreBtn.setAttribute('aria-label', `Explore ${sceneData.name}`);
+  exploreBtn.onclick = () => openScene(sceneData.id, sceneData.name);
 
   const actions = document.createElement('div');
   actions.className = 'scene-actions';
+  actions.append(
+    exploreBtn,
+    iconButton('Rename', ICONS.rename, sceneData.name, () => renameScene(sceneData)),
+    iconButton('Export', ICONS.export, sceneData.name, () => exportScene(sceneData.id)),
+    iconButton('Delete', ICONS.delete, sceneData.name, () => deleteScene(sceneData)),
+  );
 
-  const playBtn = document.createElement('button');
-  playBtn.className = 'btn btn-primary';
-  playBtn.textContent = 'Explore';
-  playBtn.onclick = () => openScene(sceneData.id, sceneData.name);
-  actions.appendChild(playBtn);
-
-  if (!sceneData.isDefault) {
-    const renameBtn = document.createElement('button');
-    renameBtn.className = 'btn btn-quiet';
-    renameBtn.textContent = 'Rename';
-    renameBtn.onclick = () => renameScene(sceneData);
-    actions.appendChild(renameBtn);
-
-    const downloadBtn = document.createElement('button');
-    downloadBtn.className = 'btn btn-secondary';
-    downloadBtn.textContent = 'Export';
-    downloadBtn.onclick = () => exportScene(sceneData.id);
-    actions.appendChild(downloadBtn);
-
-    const deleteBtn = document.createElement('button');
-    deleteBtn.className = 'btn btn-danger';
-    deleteBtn.textContent = 'Delete';
-    deleteBtn.onclick = () => deleteScene(sceneData);
-    actions.appendChild(deleteBtn);
-  }
-
-  card.appendChild(actions);
+  const info = document.createElement('div');
+  info.className = 'scene-info';
+  info.append(title, meta, actions);
+  card.append(thumb, info);
   return card;
+}
+
+function iconButton(label, path, sceneName, onClick) {
+  const btn = document.createElement('button');
+  btn.className = `btn btn-icon${label === 'Delete' ? ' btn-danger' : ''}`;
+  btn.title = label;
+  btn.setAttribute('aria-label', `${label} ${sceneName}`);
+  btn.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" /></svg>`;
+  btn.onclick = onClick;
+  return btn;
 }
 
 async function handleImport(e) {

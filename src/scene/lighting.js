@@ -20,39 +20,39 @@ const PRESETS = [
   {
     key: 'dawn', label: 'Dawn',
     sunElev: 6, sunAzim: 95, turbidity: 7, rayleigh: 2.6, mieC: 0.006, mieG: 0.86,
-    exposure: 0.46, fog: 0xe3c4a8, tint: 0xffdfc4, fallTint: 0xffe8d6, stars: 0.25,
+    exposure: 0.46, fog: 0xe3c4a8, tint: 0xffdfc4, stars: 0.25,
     haze: 5.0e-5, valleyFog: 0.85, fogTop: 1330, glow: 0.5, glowColor: 0xffb678, relight: 0.42,
   },
   {
     key: 'day', label: 'Midday',
     sunElev: 38, sunAzim: 155, turbidity: 6, rayleigh: 1.8, mieC: 0.004, mieG: 0.85,
-    exposure: 0.62, fog: 0xcfdcec, tint: 0xffffff, fallTint: 0xffffff, stars: 0,
+    exposure: 0.62, fog: 0xcfdcec, tint: 0xffffff, stars: 0,
     haze: 3.3e-5, valleyFog: 0, fogTop: 1240, glow: 0.1, glowColor: 0xfff0d8, relight: 0.12,
   },
   {
     key: 'golden', label: 'Golden hour',
     sunElev: 11, sunAzim: 262, turbidity: 4.5, rayleigh: 3.2, mieC: 0.006, mieG: 0.88,
-    exposure: 0.55, fog: 0xeccfa6, tint: 0xffd9ae, fallTint: 0xffe9c8, stars: 0,
+    exposure: 0.55, fog: 0xeccfa6, tint: 0xffd9ae, stars: 0,
     haze: 4.4e-5, valleyFog: 0.08, fogTop: 1255, glow: 0.7, glowColor: 0xffa057, relight: 0.5,
   },
   {
     key: 'dusk', label: 'Dusk',
     sunElev: 1.5, sunAzim: 285, turbidity: 5, rayleigh: 3.8, mieC: 0.009, mieG: 0.9,
-    exposure: 0.38, fog: 0x9088a8, tint: 0xa2a8c6, fallTint: 0xc2c8e0, stars: 0.55,
+    exposure: 0.38, fog: 0x9088a8, tint: 0xa2a8c6, stars: 0.55,
     haze: 4.2e-5, valleyFog: 0.2, fogTop: 1280, glow: 0.3, glowColor: 0xde8660, relight: 0.24,
   },
   {
     key: 'night', label: 'Night',
     sunElev: -10, sunAzim: 0, turbidity: 2, rayleigh: 0.6, mieC: 0.002, mieG: 0.8,
-    exposure: 0.29, fog: 0x0e131f, tint: 0x55628a, fallTint: 0x8a96b4, stars: 1,
+    exposure: 0.29, fog: 0x0e131f, tint: 0x55628a, stars: 1,
     haze: 2.4e-5, valleyFog: 0.12, fogTop: 1275, glow: 0.05, glowColor: 0x9db4dd, relight: 0.3,
     lightElev: 38, lightAzim: 215, // moonlight
   },
 ];
 
-// The presets' fogTop values are tuned to Yosemite's floor; custom scenes shift
-// them to their own, so dawn mist pools in the valley at any elevation.
-const YOSEMITE_FLOOR = 1190;
+// The presets' fogTop values are tuned to a valley floor at this elevation; each
+// scene shifts them to its own, so dawn mist pools in the valley at any elevation.
+const PRESET_FLOOR = 1190;
 
 const VALLEY_FOG_DENSITY = 3.2e-4; // per meter at full strength
 
@@ -63,24 +63,22 @@ const NEUTRAL_MOD = {
 };
 
 export class Lighting {
-  constructor({ renderer, scene, sky, terrain, forest, falls }) {
+  constructor({ renderer, scene, sky, terrain, forest }) {
     this.renderer = renderer;
     this.scene = scene;
     this.sky = sky;
     this.terrain = terrain;
     this.forest = forest;
-    this.falls = falls;
     this.weather = null; // wired up in main.js after Weather is created
     this.village = null;
     this.index = 1; // midday
     this.night = 0; // 0 day .. 1 deep night (drives windows, headlights, crickets)
-    this.fogShift = terrain.customSceneData ? terrain.floorHeight() - YOSEMITE_FLOOR : 0;
+    this.fogShift = terrain.floorHeight() - PRESET_FLOOR;
     this.stars = makeStars();
     scene.add(this.stars);
 
     this._effFog = new THREE.Color();
     this._effTint = new THREE.Color();
-    this._effFall = new THREE.Color();
     this._grey = new THREE.Color();
 
     this.state = this.paramsFor(PRESETS[this.index]);
@@ -107,7 +105,7 @@ export class Lighting {
       turbidity: p.turbidity, rayleigh: p.rayleigh, mieC: p.mieC, mieG: p.mieG,
       exposure: p.exposure,
       fog: new THREE.Color(p.fog),
-      tint: new THREE.Color(p.tint), fallTint: new THREE.Color(p.fallTint),
+      tint: new THREE.Color(p.tint),
       stars: p.stars,
       haze: p.haze, valleyFog: p.valleyFog, fogTop: p.fogTop,
       glow: p.glow, glowColor: new THREE.Color(p.glowColor),
@@ -138,7 +136,6 @@ export class Lighting {
       }
       s.fog.lerpColors(a.fog, b.fog, f);
       s.tint.lerpColors(a.tint, b.tint, f);
-      s.fallTint.lerpColors(a.fallTint, b.fallTint, f);
       s.glowColor.lerpColors(a.glowColor, b.glowColor, f);
     }
     // applied every frame: weather grades the preset continuously
@@ -160,12 +157,10 @@ export class Lighting {
     const luma = (c) => c.r * 0.299 + c.g * 0.587 + c.b * 0.114;
     this._effFog.copy(s.fog).lerp(this._grey.setScalar(luma(s.fog) * 0.97), m.grey);
     this._effTint.copy(s.tint).lerp(this._grey.setScalar(luma(s.tint)), m.grey * 0.55);
-    this._effFall.copy(s.fallTint).lerp(this._grey.setScalar(luma(s.fallTint)), m.grey * 0.4);
 
     this.scene.fog.color.copy(this._effFog);
     this.terrain.setTint(this._effTint);
     this.forest?.setTint(this._effTint);
-    this.falls?.setTint(this._effFall);
     this.village?.setTint(this._effTint);
 
     const A = ATMO.uniforms;

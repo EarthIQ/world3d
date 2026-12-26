@@ -1,29 +1,15 @@
 import * as THREE from 'three';
 import { readJSON, writeJSON } from '../shared/settings.js';
 
-// Places you can jump to: curated viewpoints for Yosemite, OpenStreetMap
-// peaks/towns/viewpoints for custom scenes (plus landmarks derived from the
-// elevation data, so every scene has some), and the user's own saved views.
-
-// view: [lon, lat, meters above ground] to look at the place from
-const YOSEMITE = [
-  { name: 'Tunnel View', kind: 'viewpoint', lon: -119.67738, lat: 37.71562, view: [-119.67738, 37.71562, 120], look: [-119.5332, 37.746, 2500] },
-  { name: 'Half Dome', kind: 'peak', lon: -119.5332, lat: 37.746, view: [-119.5555, 37.7415, 700] },
-  { name: 'El Capitan', kind: 'peak', lon: -119.6377, lat: 37.7339, view: [-119.6345, 37.7205, 250] },
-  { name: 'Glacier Point', kind: 'viewpoint', lon: -119.5734, lat: 37.7281, view: [-119.5734, 37.7281, 30], look: [-119.5332, 37.746, 2500] },
-  { name: 'Yosemite Falls', kind: 'waterfall', lon: -119.59693, lat: 37.75686, view: [-119.5965, 37.743, 180], look: [-119.5969, 37.7556, 1900] },
-  { name: 'Bridalveil Fall', kind: 'waterfall', lon: -119.64667, lat: 37.71646, view: [-119.6515, 37.7215, 60], look: [-119.6466, 37.7155, 1300] },
-  { name: 'Vernal Fall', kind: 'waterfall', lon: -119.54335, lat: 37.72723, view: [-119.5475, 37.73, 200], look: [-119.5434, 37.7272, 1500] },
-  { name: 'Nevada Fall', kind: 'waterfall', lon: -119.53365, lat: 37.72416, view: [-119.54, 37.728, 250], look: [-119.5345, 37.7243, 1750] },
-  { name: 'Yosemite Village', kind: 'village', lon: -119.5905, lat: 37.7448, view: [-119.593, 37.748, 90], look: [-119.5905, 37.7448, 1210] },
-];
+// Places you can jump to: OpenStreetMap peaks/towns/viewpoints, landmarks derived
+// from the elevation data (so every scene has some), and the user's own saved views.
 
 export const KIND_LABEL = {
   viewpoint: 'Viewpoint', peak: 'Peak', waterfall: 'Waterfall', village: 'Settlement',
   river: 'River', high: 'Highest point', low: 'Lowest point', saved: 'Saved view',
 };
 
-export function buildPlaces(terrain, isDefault) {
+export function buildPlaces(terrain) {
   const at = (lon, lat) => {
     const p = terrain.lonLatToWorld(lon, lat);
     p.y = terrain.heightAt(p.x, p.z);
@@ -31,20 +17,7 @@ export function buildPlaces(terrain, isDefault) {
   };
   const inside = (p) => Math.abs(p.x) < terrain.halfW - 200 && Math.abs(p.z) < terrain.halfH - 200;
 
-  if (isDefault) {
-    return YOSEMITE.map((d) => {
-      const pos = at(...d.view);
-      pos.y += d.view[2];
-      let look = at(d.lon, d.lat);
-      if (d.look) {
-        look = at(d.look[0], d.look[1]);
-        look.y = d.look[2];
-      }
-      return { name: d.name, kind: d.kind, pos: at(d.lon, d.lat), view: { pos, look } };
-    });
-  }
-
-  const osm = terrain.customSceneData?.osm ?? {};
+  const osm = terrain.sceneData.osm ?? {};
   const places = (osm.places ?? [])
     .map((p) => ({ name: p.name, kind: p.kind, pos: at(p.lon, p.lat) }))
     .filter((p) => inside(p.pos));

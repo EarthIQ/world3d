@@ -1,0 +1,34 @@
+3D Earth Valley & Terrain Builder
+Copyright 2026 Aditya Kushwaha <kaditya9711@gmail.com>
+
+src/scene/sky.js is adapted from three.js (https://threejs.org), copyright
+three.js authors, under the MIT License:
+
+  Copyright © 2010-2026 three.js authors
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+  
+  The above copyright notice and this permission notice shall be included in
+  all copies or substantial portions of the Software.
+  
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+  THE SOFTWARE.
+
+The built site includes ffmpeg.wasm (@ffmpeg/core), which runs as a separate
+program to convert recorded videos. It contains FFmpeg and x264 and is licensed
+under the GNU GPL, version 2 or later. Its source code is at
+https://github.com/ffmpegwasm/ffmpeg.wasm. The @ffmpeg/ffmpeg package that
+starts it is under the MIT License.
+
+Map data and imagery are not covered by the LICENSE file. They keep the terms of
+their sources, listed under "Data sources and credits" in README.md.

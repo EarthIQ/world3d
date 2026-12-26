@@ -3,7 +3,6 @@ import { installAtmosphere } from '../scene/atmosphere.js';
 import { Sky } from '../scene/sky.js';
 import { Terrain } from '../scene/terrain.js';
 import { Forest } from '../scene/trees.js';
-import { Waterfalls } from '../scene/waterfalls.js';
 import { Lighting } from '../scene/lighting.js';
 import { Weather } from '../scene/weather.js';
 import { Wildlife } from '../scene/wildlife.js';
@@ -18,6 +17,8 @@ import { Labels } from './labels.js';
 import { SceneMap } from './map2d.js';
 import { Panel } from './panel.js';
 import { savePhoto } from './photo.js';
+import { Recorder } from './recorder.js';
+import { VideoDialog } from './video-dialog.js';
 import { buildPlaces, viewFor, savedViews } from './places.js';
 import { setupTouch } from './touch.js';
 
@@ -39,8 +40,8 @@ const minimap = document.getElementById('minimap');
 const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 let renderer, scene, camera, sky;
-let terrain, forest, waterfalls, weather, wildlife, village, lighting, controls, ambience;
-let sceneMap, labels, panel;
+let terrain, forest, weather, wildlife, village, lighting, controls, ambience;
+let sceneMap, labels, panel, recorder, videoDialog;
 let landmarks = []; // fixed places of the loaded scene
 let places = [];    // landmarks + the user's saved views
 let lastFrame = 0;       // timestamp of the previous frame, ms
@@ -79,6 +80,15 @@ export function initViewer(onClosed) {
     viewsChanged: refreshPlaces,
     closed: startExploring,
   });
+  videoDialog = new VideoDialog();
+  recorder = new Recorder({
+    onChange: showRecordState,
+    onDone: (video) => {
+      setPlaying(false);
+      document.exitPointerLock?.();
+      videoDialog.open(video, overlayTitle.textContent);
+    },
+  });
   setupTouch(document.getElementById('touch'), () => controls);
   document.body.classList.toggle('touch', IS_TOUCH);
   onSettingsChange(applySettings);
@@ -97,6 +107,14 @@ export function initViewer(onClosed) {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // A hidden tab draws no frames, so leave that time out of the video
+  document.addEventListener('visibilitychange', () => {
+    recorder.setPaused(document.hidden || !document.body.classList.contains('playing'));
+  });
+  window.addEventListener('beforeunload', (e) => {
+    if (recorder.active || !videoDialog.saved) e.preventDefault();
   });
 
   listenForInput();
@@ -135,7 +153,6 @@ export async function openScene(sceneId, sceneName) {
     await new Promise((r) => setTimeout(r));
     if (token !== loadToken) return;
 
-    waterfalls = new Waterfalls(scene, terrain);
     forest = new Forest(scene, terrain);
     weather = new Weather(scene, terrain);
     wildlife = new Wildlife(scene, terrain);
@@ -143,7 +160,7 @@ export async function openScene(sceneId, sceneName) {
     await village.loading; // it clears trees off roads and roofs before any are grown
     if (token !== loadToken) return;
     
-    lighting = new Lighting({ renderer, scene, sky, terrain, forest, falls: waterfalls });
+    lighting = new Lighting({ renderer, scene, sky, terrain, forest });
     lighting.weather = weather;
     lighting.village = village;
 
@@ -156,14 +173,14 @@ export async function openScene(sceneId, sceneName) {
 
     sceneMap = new SceneMap(terrain);
     labels = new Labels(document.getElementById('labels'), terrain);
-    landmarks = buildPlaces(terrain, sceneId === 'yosemite');
+    landmarks = buildPlaces(terrain);
     refreshPlaces();
     applySettings();
 
-    // Open on the scene's headline view: Tunnel View, or the highest peak
+    // Open on the scene's headline view, its highest peak
     const first = landmarks.find((p) => p.kind === 'high')
       ?? landmarks.reduce((a, b) => (b.kind === 'peak' && (a.kind !== 'peak' || b.pos.y > a.pos.y) ? b : a));
-    const spawn = viewFor(sceneId === 'yosemite' ? landmarks[0] : first, terrain);
+    const spawn = viewFor(first, terrain);
     camera.position.copy(spawn.pos);
     controls.lookAt(spawn.look);
 
@@ -188,6 +205,7 @@ export async function openScene(sceneId, sceneName) {
 
 function closeScene() {
   loadToken++;
+  recorder.stop();
   document.exitPointerLock?.();
   renderer.setAnimationLoop(null);
   panel.hide();
@@ -218,7 +236,6 @@ function clearScene() {
 
   terrain = null;
   forest = null;
-  waterfalls = null;
   weather = null;
   wildlife = null;
   village = null;
@@ -252,6 +269,7 @@ function setPlaying(playing) {
   document.body.classList.toggle('playing', playing);
   document.body.classList.toggle('free-pointer', freePointer());
   controls?.setEnabled(playing);
+  recorder.setPaused(!playing);
   overlay.classList.toggle('hidden', playing || panel.isOpen || !activeSceneId);
   if (!playing && ready) {
     status.textContent = 'Paused';
@@ -269,7 +287,7 @@ function enableFallbackLook() {
 }
 
 function startExploring() {
-  if (!ready) return;
+  if (!ready || videoDialog.isOpen) return;
   ambience.start();
   if (freePointer()) {
     setPlaying(true);
@@ -310,6 +328,7 @@ function runAction(action) {
     case 'weather': showToast(weather.cycle()); break;
     case 'sound': showToast(ambience.toggleMute() ? 'Sound off' : 'Sound on'); break;
     case 'photo': takePhoto(); break;
+    case 'record': toggleRecording(); break;
     case 'save': saveView(); break;
     case 'labels':
       setSetting('showLabels', !settings.showLabels);
@@ -354,7 +373,7 @@ function listenForInput() {
   });
 
   window.addEventListener('keydown', (e) => {
-    if (!ready) return;
+    if (!ready || videoDialog.isOpen) return;
     if (e.code === 'Escape') {
       if (panel.isOpen) {
         panel.hide();
@@ -375,7 +394,7 @@ function listenForInput() {
     }
     const action = {
       KeyL: 'light', KeyR: 'weather', KeyM: 'sound', KeyG: 'map', KeyO: 'settings',
-      KeyP: 'photo', KeyB: 'save', KeyT: 'labels',
+      KeyP: 'photo', KeyV: 'record', KeyB: 'save', KeyT: 'labels',
     }[e.code];
     if (action) runAction(action);
     const n = e.code.match(/^Digit([1-5])$/);
@@ -443,6 +462,28 @@ function takePhoto() {
   savePhoto(renderer.domElement, overlayTitle.textContent);
 }
 
+function toggleRecording() {
+  if (recorder.active) {
+    recorder.stop();
+    return;
+  }
+  ambience.start(); // sound only exists after the first click or key press
+  renderer.render(scene, camera);
+  recorder.start(renderer.domElement, ambience.stream());
+  if (!recorder.active) return;
+  showToast(IS_TOUCH ? 'Recording. Tap Stop recording to finish' : 'Recording. Press V to stop');
+  if (!document.body.classList.contains('playing')) {
+    recorder.setPaused(true); // until the pause screen is gone
+    startExploring();
+  }
+}
+
+function showRecordState() {
+  for (const btn of document.querySelectorAll('[data-action="record"]')) {
+    btn.textContent = recorder.active ? 'Stop recording' : 'Record video';
+  }
+}
+
 // --- Frame loop ---
 
 function tickFrame(now) {
@@ -457,12 +498,12 @@ function tick(dt) {
   controls.update(dt);
   weather.update(dt, camera);
   lighting.update(dt);
-  waterfalls.update(dt);
   forest.update(camera, dt);
   const storm = weather.mod.rain > 0.4 || weather.mod.snowFall > 0.4;
   wildlife.update(dt, camera, lighting.night, storm);
   village.update(dt, lighting.night, weather.mod.snow);
   renderer.render(scene, camera);
+  recorder.frame(renderer.domElement);
   if (settings.showLabels) labels.update(camera);
 
   hudTimer -= dt;
@@ -475,7 +516,7 @@ function tick(dt) {
       if (settings.showMinimap) sceneMap.drawMini(minimap, camera, controls.yaw, aglNum, places);
     }
     const speed = prev ? prev.distanceTo(camera.position) / Math.max(dt, 1e-4) : 0;
-    ambience.update(waterfalls.nearest(camera.position), aglNum, speed, {
+    ambience.update(aglNum, speed, {
       night: lighting.night,
       rain: weather.mod.rain,
       snow: weather.mod.snow,
@@ -485,12 +526,12 @@ function tick(dt) {
   }
 }
 
-// The scripts in tools/ drive the app through this handle.
+// tools/inspect/verify.mjs drives the app through this handle.
 if (import.meta.env.DEV) {
   Object.defineProperty(window, '__app', {
     get: () => ({
       renderer, scene, camera, terrain, forest, village, weather, wildlife,
-      lighting, controls, places, falls: waterfalls,
+      lighting, controls, places,
     }),
   });
 }

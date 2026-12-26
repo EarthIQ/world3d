@@ -37,7 +37,9 @@ const state = () =>
   });
 
 await page.goto(url, { waitUntil: 'networkidle' });
-await page.click('.scene-card .btn-primary'); // open the default Yosemite scene
+await page.evaluate(seedTestScene);
+await page.reload({ waitUntil: 'networkidle' });
+await page.click('.scene-card .btn');
 await page.waitForSelector('#start:not(.disabled)', { state: 'attached', timeout: 60000 });
 await page.waitForTimeout(500);
 
@@ -137,28 +139,83 @@ await page.evaluate(() => {
   village.group.visible = true;
   weather.clouds.visible = true;
 });
-// [lon, lat, height above ground, look-at lon, lat, look-at elevation]
-const views = {
-  'tunnel-view': [-119.67738, 37.71562, 120, -119.5332, 37.746, 2693],
-  'el-cap-meadow': [-119.6214, 37.7223, 1.7, -119.6377, 37.7339, 2000],
-  'half-dome-aerial': [-119.585, 37.737, 900, -119.5332, 37.746, 2600],
-  'glacier-point': [-119.5734, 37.7281, 30, -119.5965, 37.7544, 1400],
-};
-for (const [name, [lon, lat, h, tlon, tlat, telev]] of Object.entries(views)) {
-  await page.evaluate(([lon, lat, h, tlon, tlat, telev]) => {
-    const { camera, controls, terrain } = window.__app;
-    const p = terrain.lonLatToWorld(lon, lat);
-    p.y = terrain.heightAt(p.x, p.z) + h;
-    camera.position.copy(p);
-    const t = terrain.lonLatToWorld(tlon, tlat);
-    t.y = telev;
-    controls.lookAt(t);
-  }, [lon, lat, h, tlon, tlat, telev]);
+for (const kind of ['high', 'low', 'village']) {
+  await page.evaluate((kind) => {
+    const { camera, controls, terrain, places } = window.__app;
+    const { pos } = places.find((p) => p.kind === kind);
+    camera.position.set(pos.x + 500, 0, pos.z + 500);
+    terrain.clampToBounds(camera.position);
+    camera.position.y = Math.max(terrain.heightAt(camera.position.x, camera.position.z), pos.y) + 150;
+    controls.lookAt(pos);
+  }, kind);
   await page.waitForTimeout(400);
-  await page.screenshot({ path: `shots/${name}.png` });
+  await page.screenshot({ path: `shots/${kind}.png` });
 }
 
 console.log(results.join('\n'));
 console.log(errors.length ? `\nCONSOLE ERRORS:\n${errors.join('\n')}` : '\nNo console errors.');
 await browser.close();
 process.exit(results.some((r) => r.startsWith('FAIL')) ? 1 : 0);
+
+// Runs in the page: saves a 7.8 km scene of made-up hills, with a forest, a road,
+// a river and a village, so the test needs no downloads.
+async function seedTestScene() {
+  const { db } = await import('/src/data/db.js');
+  const size = 1024, tileX0 = 8538, tileY0 = 5828, metersPerPx = 6.64;
+  const n = 2 ** 14;
+  const lonLat = (x, y) => [
+    ((tileX0 + x / 256) / n) * 360 - 180,
+    (Math.atan(Math.sinh(Math.PI * (1 - (2 * (tileY0 + y / 256)) / n))) * 180) / Math.PI,
+  ];
+  const [west, north] = lonLat(0, 0);
+  const [east, south] = lonLat(size, size);
+  const bbox = { west, east, south, north };
+
+  const heights = new Uint16Array(size * size);
+  const hill = (x, y, cx, cy, r, h) => h * Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / r ** 2);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const h = 1200 + hill(x, y, 700, 300, 170, 1100) + hill(x, y, 250, 760, 200, 600)
+        + 15 * Math.sin(x / 37) * Math.cos(y / 29);
+      heights[y * size + x] = (h + 1000) / 0.1;
+    }
+  }
+
+  const paint = (w, type, draw) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = w;
+    draw(canvas.getContext('2d'));
+    return new Promise((done) => canvas.toBlob(done, type));
+  };
+  const ground = await paint(256, 'image/jpeg', (ctx) => {
+    ctx.fillStyle = '#66704f';
+    ctx.fillRect(0, 0, 256, 256);
+  });
+  const forest = await paint(size, 'image/png', (ctx) => {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = '#b0b0b0';
+    ctx.fillRect(100, 100, 300, 400);
+  });
+
+  const line = (y) => Array.from({ length: 30 }, (_, i) => lonLat(60 + i * 31, y + 12 * Math.sin(i / 3)));
+  const house = (x, y) => [[0, 0], [3, 0], [3, 2], [0, 2], [0, 0]].map(([dx, dy]) => lonLat(x + dx, y + dy));
+  const [lon, lat] = lonLat(520, 560);
+  await db.saveScene({
+    id: 'test', name: 'Test scene', bbox, createdAt: Date.now(),
+    manifest: {
+      bbox, elevZoom: 14, tileX0, tileY0, cols: 4, rows: 4, gridW: size, gridH: size, tileSize: 256,
+      chunkTiles: 2, chunkSpan: 512, metersPerPx, heightOffset: -1000, heightScale: 0.1,
+      chunks: [[0, 0], [1, 0], [0, 1], [1, 1]].map(([cx, cy]) => ({ cx, cy, step: 1 })),
+    },
+    heights: heights.buffer,
+    forest,
+    textures: { '0_0': ground, '1_0': ground, '0_1': ground }, // 1_1 is missing on purpose
+    osm: {
+      roads: [{ name: 'Test Road', type: 'secondary', pts: line(580) }],
+      buildings: [520, 530, 540].map((x) => ({ pts: house(x, 565), levels: 2, kind: 'house' })),
+      waterways: [{ name: 'Test River', type: 'river', pts: line(620) }],
+      places: [{ name: 'Test Village', kind: 'village', lon, lat }],
+    },
+  });
+}

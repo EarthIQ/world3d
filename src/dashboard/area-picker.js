@@ -30,26 +30,35 @@ export function initAreaPicker(onSceneBuilt) {
     updateSelectionBox();
     if (!map.getBounds().contains(selectionRect.getBounds())) map.fitBounds(selectionRect.getBounds(), { animate: false });
   });
-  const chips = document.getElementById('preset-chips');
-  for (const p of PRESETS) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.textContent = p.name;
-    chip.addEventListener('click', () => selectLocation(p.lat, p.lon, p.name, p.km));
-    chips.append(chip);
-  }
+  addPresetChips('preset-chips', selectPreset);
+  addPresetChips('start-chips', (preset) => { // on the start screen, before any scene exists
+    openPicker();
+    selectPreset(preset);
+  });
   document.getElementById('btn-search').addEventListener('click', handleMapSearch);
   document.getElementById('search-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') handleMapSearch();
   });
 }
 
+function addPresetChips(containerId, onPick) {
+  document.getElementById(containerId).append(...PRESETS.map((preset) => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.textContent = preset.name;
+    chip.addEventListener('click', () => onPick(preset));
+    return chip;
+  }));
+}
+
+const selectPreset = (p) => selectLocation(p.lat, p.lon, p.name, p.km);
+
 function openPicker() {
   mapModal.classList.remove('hidden');
 
   // Lazily initialize Leaflet Map
   if (!map) {
-    map = L.map('map').setView([37.73, -119.58], 11);
+    map = L.map('map').setView([PRESETS[0].lat, PRESETS[0].lon], 11);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 18,
       attribution: '© OpenStreetMap contributors'
