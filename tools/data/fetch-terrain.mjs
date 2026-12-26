@@ -7,10 +7,10 @@
 //   - manifest.json          geometry + georeferencing metadata + chunk list
 //   - heights.bin            Uint16 heightmap, row-major, 0.1 m precision
 //   - forest.png             grayscale tree-density mask, one byte per height sample,
-//                            classified from the imagery + slope (drives tree placement)
+//                            made by build-mask.mjs (drives tree placement)
 //   - tex/{cx}_{cy}.jpg      one stitched satellite texture per terrain chunk
 //
-// Run: npm run fetch-terrain
+// Run: npm run data:terrain
 
 import { mkdir, readFile, writeFile, access } from 'node:fs/promises';
 import path from 'node:path';
@@ -36,7 +36,7 @@ const TILE = 256;
 const ELEV_URL = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
 const IMG_URL = (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
 
-const ROOT = path.join(import.meta.dirname, '..');
+const ROOT = path.join(import.meta.dirname, '../..');
 const CACHE = path.join(ROOT, '.cache/tiles');
 const OUT = path.join(ROOT, 'public/data');
 
@@ -177,9 +177,6 @@ console.log(`Chunks: ${ccols}x${crows} (${chunkList.filter((c) => c.core).length
 // --- imagery: one stitched JPEG per chunk ---
 console.log('Downloading + stitching imagery (this is the slow part)...');
 
-// forest density mask, one byte per elevation sample, filled per chunk below
-const forest = new Uint8Array(gridW * gridH);
-
 await mapLimit(chunkList, 6, async (chunk) => {
   const zoom = chunk.core ? IMG_ZOOM_CORE : IMG_ZOOM_BASE;
   const factor = 2 ** (zoom - ELEV_ZOOM) * CHUNK_TILES; // imagery tiles per chunk side
@@ -196,66 +193,9 @@ await mapLimit(chunkList, 6, async (chunk) => {
   const img = sharp({ create: { width: size, height: size, channels: 3, background: '#000' } })
     .composite(composites);
   await img.clone().jpeg({ quality: 85 }).toFile(path.join(OUT, 'tex', `${chunk.cx}_${chunk.cy}.jpg`));
-
-  // classify forest from the stitched pixels (see canopy() below):
-  // density = average canopy score per height sample.
-  const { data } = await img.raw().toBuffer({ resolveWithObject: true });
-  const span = TILE * CHUNK_TILES;          // height samples per chunk side (512)
-  const pps = size / span;                  // imagery px per height sample (2 or 4)
-  for (let sy = 0; sy < span; sy++) {
-    for (let sx = 0; sx < span; sx++) {
-      let sum = 0;
-      for (let j = 0; j < pps; j++) {
-        for (let i = 0; i < pps; i++) {
-          const p = ((sy * pps + j) * size + sx * pps + i) * 3;
-          sum += canopy(data[p], data[p + 1], data[p + 2]);
-        }
-      }
-      const gx = chunk.cx * span + sx;
-      const gy = chunk.cy * span + sy;
-      forest[gy * gridW + gx] = Math.round((255 * sum) / (pps * pps));
-    }
-  }
   chunk.texSize = size;
   delete chunk.core;
 });
-
-// Canopy score 0..1 per imagery pixel. Conifer/oak canopy in this Esri imagery
-// is olive green across a huge brightness range (deep shadow to full sun), so
-// classify by green dominance (g vs r+b) rather than brightness; suppress
-// water (blue-heavy), near-black voids, and bright meadow/granite.
-function canopy(r, g, b) {
-  const ratio = g / (r + b + 1);
-  let s = Math.min(1, Math.max(0, (ratio - 0.555) * 14));
-  if (b > g * 0.78) s *= Math.max(0, 1 - (b / g - 0.78) * 6);
-  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-  if (lum < 7) s = 0;
-  if (lum > 135) s *= Math.max(0, 1 - (lum - 135) / 35);
-  return s;
-}
-
-// --- forest mask: suppress steep slopes (cliff faces), then save as PNG ---
-console.log('Building forest mask...');
-for (let r = 0; r < gridH; r++) {
-  for (let c = 0; c < gridW; c++) {
-    const i = r * gridW + c;
-    if (!forest[i]) continue;
-    const cl = Math.max(c - 1, 0), cr = Math.min(c + 1, gridW - 1);
-    const ru = Math.max(r - 1, 0), rd = Math.min(r + 1, gridH - 1);
-    const dx = (heights[r * gridW + cr] - heights[r * gridW + cl]) / ((cr - cl) * metersPerPx);
-    const dz = (heights[rd * gridW + c] - heights[ru * gridW + c]) / ((rd - ru) * metersPerPx);
-    const slopeDeg = (Math.atan(Math.hypot(dx, dz)) * 180) / Math.PI;
-    // full density below 38 deg, fading to none at 52 deg
-    const f = Math.max(0, Math.min(1, (52 - slopeDeg) / 14));
-    forest[i] = Math.round(forest[i] * f);
-  }
-}
-let forested = 0;
-for (const v of forest) if (v > 64) forested++;
-console.log(`Forest cover (density > 25%): ${((forested / forest.length) * 100).toFixed(1)}% of area`);
-await sharp(Buffer.from(forest.buffer), { raw: { width: gridW, height: gridH, channels: 1 } })
-  .png({ compressionLevel: 9 })
-  .toFile(path.join(OUT, 'forest.png'));
 
 // --- manifest ---
 const manifest = {
@@ -283,4 +223,6 @@ const manifest = {
   attribution: 'Elevation: Mapzen/AWS Terrain Tiles. Imagery: Esri World Imagery.'
 };
 await writeFile(path.join(OUT, 'manifest.json'), JSON.stringify(manifest));
+console.log('Building forest mask...');
+await import('./build-mask.mjs');
 console.log('Done. Output in public/data/');

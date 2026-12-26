@@ -3,15 +3,15 @@
 // procedural soundtrack with OfflineAudioContext — no recorded audio, like
 // everything else here — and cuts the final film with ffmpeg crossfades.
 //
-//   node tools/film.mjs [url] --preview   # first/mid/last still per shot
-//   node tools/film.mjs [url]             # full render -> yosemite-v2.mp4
+//   node tools/inspect/film.mjs [url] --preview   # first/mid/last still per shot
+//   node tools/inspect/film.mjs [url]             # full render -> yosemite-v2.mp4
 //
 // Runs a headed (GPU) browser: SwiftShader would take an hour per minute.
 import { chromium } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 
-const url = process.argv[2]?.startsWith('http') ? process.argv[2] : 'http://localhost:5174/';
+const url = process.argv[2]?.startsWith('http') ? process.argv[2] : 'http://localhost:5173/';
 const preview = process.argv.includes('--preview');
 
 const FPS = 30;

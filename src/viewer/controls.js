@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { settings } from './settings.js';
+import { settings } from '../shared/settings.js';
 
 const EYE_HEIGHT = 1.7;
 const WALK_SPEED = 4;     // m/s

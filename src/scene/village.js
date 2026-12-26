@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { attachAtmo, ATMO, ATMO_FOG_PARS } from './atmosphere.js';
-import { roadStyle, chainWays, carriesTraffic } from './roads.js';
+import { roadStyle, chainWays, carriesTraffic } from '../data/roads.js';
 
-// The human layer, from real OpenStreetMap data (tools/fetch-osm.mjs):
+// The human layer, from real OpenStreetMap data (tools/data/fetch-osm.mjs):
 //   · road centerlines draped over the DEM as ribbons — they overlay the roads
 //     already visible in the satellite imagery, so alignment is free. Width,
 //     surface and lane markings follow each road's OSM tags (see roads.js)

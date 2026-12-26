@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { attachAtmo } from './atmosphere.js';
-import { db } from './db.js';
+import { db } from '../data/db.js';
 
-// Loads the pre-built Yosemite dataset (see tools/fetch-terrain.mjs) and
+// Loads the pre-built Yosemite dataset (see tools/data/fetch-terrain.mjs) and
 // builds chunked terrain meshes in a local metric frame:
 //   +X east, +Z south, +Y up (meters above sea level), origin at grid center.
 //

@@ -3,7 +3,7 @@
 // published height. Iterate on the seeds below, then copy into waterfalls.js.
 import { chromium } from 'playwright';
 
-const url = process.argv[2] ?? 'http://localhost:5174/';
+const url = process.argv[2] ?? 'http://localhost:5173/';
 
 // [name, published drop, seed lon/lat near brink, flow direction lon/lat delta (unit-ish)]
 const SEEDS = [

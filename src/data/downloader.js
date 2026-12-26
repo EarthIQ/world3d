@@ -21,8 +21,6 @@ const lat2tile = (lat, z) => {
   const rad = (lat * Math.PI) / 180;
   return ((1 - Math.asinh(Math.tan(rad)) / Math.PI) / 2) * 2 ** z;
 };
-const tile2lon = (x, z) => (x / 2 ** z) * 360 - 180;
-const tile2lat = (y, z) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
 
 // Rough saved size per terrain chunk: 0.5 MB of heights plus imagery.
 const MB_PER_CHUNK = 0.8;
@@ -201,10 +199,6 @@ export async function downloadScene(bbox, name, onProgress, signal) {
 
   for (let cy = 0; cy < crows; cy++) {
     for (let cx = 0; cx < ccols; cx++) {
-      const w = tile2lon(x0 + cx * CHUNK_TILES, ELEV_ZOOM);
-      const e = tile2lon(x0 + (cx + 1) * CHUNK_TILES, ELEV_ZOOM);
-      const n = tile2lat(y0 + cy * CHUNK_TILES, ELEV_ZOOM);
-      const s = tile2lat(y0 + (cy + 1) * CHUNK_TILES, ELEV_ZOOM);
       chunkList.push({ cx, cy, step: 1 });
 
       const factor = 2 ** (IMG_ZOOM - ELEV_ZOOM) * CHUNK_TILES; // 2 * 2 = 4 tiles per side

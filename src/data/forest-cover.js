@@ -3,7 +3,7 @@
 //     alone cannot tell trees from crops, lawns or green water.
 //   · the satellite imagery (~4 m) knows HOW DENSE it is, and shows scattered
 //     trees too small for the land-cover map.
-// Shared by the in-browser downloader and tools/build-mask.mjs; only the PNG
+// Shared by the in-browser downloader and tools/data/build-mask.mjs; only the PNG
 // decoding differs, so it is passed in.
 
 // density = always + dense * (green) + scattered * (dark green), per class.

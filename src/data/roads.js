@@ -1,5 +1,5 @@
 // What OpenStreetMap tells us about a road, and how that should look.
-// Shared by the in-browser downloader, tools/fetch-osm.mjs (plain Node, so no
+// Shared by the in-browser downloader, tools/data/fetch-osm.mjs (plain Node, so no
 // imports here) and village.js, which draws the result.
 
 // Default look per class. rank: who is drawn on top where roads cross.

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { readJSON, writeJSON } from './settings.js';
+import { readJSON, writeJSON } from '../shared/settings.js';
 
 // Places you can jump to: curated viewpoints for Yosemite, OpenStreetMap
 // peaks/towns/viewpoints for custom scenes (plus landmarks derived from the

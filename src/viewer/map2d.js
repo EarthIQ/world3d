@@ -1,4 +1,4 @@
-import { fmtHeight } from './settings.js';
+import { fmtHeight } from '../shared/settings.js';
 
 // 2D views of the loaded scene: a small north-up minimap and the large
 // clickable map. Both draw from one base image stitched from the terrain's

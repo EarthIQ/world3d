@@ -1,6 +1,6 @@
 // Crop the stitched chunk imagery around a lon/lat, for visually locating
 // features (waterfalls show as white streaks).
-// Usage: node tools/crop.mjs <lon> <lat> [halfSizePx] [out.png]
+// Usage: node tools/inspect/crop.mjs <lon> <lat> [halfSizePx] [out.png]
 import { readFile } from 'node:fs/promises';
 import sharp from 'sharp';
 

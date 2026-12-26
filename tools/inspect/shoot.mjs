@@ -1,10 +1,10 @@
 // Quick visual-iteration helper: load the app headless, jump to viewpoints,
 // optionally switch lighting preset, screenshot. Also prints waterfall drop
 // sanity checks (DEM-sampled drop vs published heights).
-// Usage: node tools/shoot.mjs [url]
+// Usage: node tools/inspect/shoot.mjs [url]
 import { chromium } from 'playwright';
 
-const url = process.argv[2] ?? 'http://localhost:5174/';
+const url = process.argv[2] ?? 'http://localhost:5173/';
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 const errors = [];

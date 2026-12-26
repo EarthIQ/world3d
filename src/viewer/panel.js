@@ -1,5 +1,5 @@
 import { KIND_LABEL, savedViews } from './places.js';
-import { settings, setSetting, fmtHeight, fmtDist } from './settings.js';
+import { settings, setSetting, fmtHeight, fmtDist } from '../shared/settings.js';
 
 const $ = (id) => document.getElementById(id);
 

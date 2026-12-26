@@ -7,7 +7,7 @@
 // Ways that belong to the same named road are chained into long polylines so
 // cars can drive the full length of Northside/Southside Drive.
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { roadQuery, roadFromTags, chainWays } from '../src/roads.js';
+import { roadQuery, roadFromTags, chainWays } from '../../src/data/roads.js';
 
 const ROAD_BBOX = [37.66, -119.78, 37.79, -119.48];   // s, w, n, e — full map
 const BLDG_BBOX = [37.70, -119.68, 37.77, -119.52];   // valley core only

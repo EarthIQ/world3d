@@ -1,14 +1,14 @@
 // Rebuilds public/data/forest.png from the already-stitched chunk imagery plus
-// ESA WorldCover land cover (see src/forest-cover.js).
+// ESA WorldCover land cover (see src/data/forest-cover.js).
 // Lets the canopy classifier be tuned without re-running the full pipeline.
-// Run: node tools/build-mask.mjs
+// Run: node tools/data/build-mask.mjs
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
-import { greenness, darkness, fetchLandCover, forestMask } from '../src/forest-cover.js';
+import { greenness, darkness, fetchLandCover, forestMask } from '../../src/data/forest-cover.js';
 
-const ROOT = path.join(import.meta.dirname, '..');
+const ROOT = path.join(import.meta.dirname, '../..');
 const OUT = path.join(ROOT, 'public/data');
 
 const manifest = JSON.parse(await readFile(path.join(OUT, 'manifest.json'), 'utf8'));

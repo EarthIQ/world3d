@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { lineOfSight } from './places.js';
-import { fmtDist } from './settings.js';
+import { fmtDist } from '../shared/settings.js';
 
 const MAX_LABELS = 12;
 

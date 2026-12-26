@@ -1,7 +1,7 @@
 // Headless check: load the app, exercise every control, screenshot key views.
 import { chromium } from 'playwright';
 
-const url = process.argv[2] ?? 'http://localhost:5174/';
+const url = process.argv[2] ?? 'http://localhost:5173/';
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
 // Small viewport: headless software rendering is slow, and the interaction
 // tests need the animation loop to actually tick a few times per second.
