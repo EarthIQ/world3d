@@ -4,14 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>3D Earth Valley & Terrain Builder</title>
-    
+
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
 
     <link rel="stylesheet" href="/src/styles/base.css" />
     <link rel="stylesheet" href="/src/styles/ui.css" />
@@ -43,7 +46,9 @@
 
         <section id="scene-empty" aria-labelledby="empty-title" hidden>
           <h2 id="empty-title">Not sure where to start?</h2>
-          <p>Choose a place to open it on the map. Scenes you build or import are stored in this browser and appear here.</p>
+          <p>
+            Choose a place to open it on the map. Scenes you build or import are stored in this browser and appear here.
+          </p>
           <div class="chips" id="start-chips"></div>
         </section>
       </main>
@@ -61,10 +66,14 @@
               <label>Search Location</label>
               <div class="search-wrap">
                 <div class="search-box">
-                  <input type="text" class="form-control" id="search-input" aria-label="Search location" placeholder="e.g., Mount Fuji, Grand Canyon..." />
-                  <button class="btn btn-secondary" id="btn-search">
-                    Go
-                  </button>
+                  <input
+                    type="text"
+                    class="form-control"
+                    id="search-input"
+                    aria-label="Search location"
+                    placeholder="e.g., Mount Fuji, Grand Canyon..."
+                  />
+                  <button class="btn btn-secondary" id="btn-search">Go</button>
                 </div>
                 <ul id="search-results" hidden></ul>
               </div>
@@ -93,12 +102,8 @@
           </div>
 
           <div class="map-sidebar-buttons">
-            <button class="btn btn-primary" id="btn-generate-scene">
-              Generate 3D Scene
-            </button>
-            <button class="btn btn-secondary" id="btn-cancel-map">
-              Cancel
-            </button>
+            <button class="btn btn-primary" id="btn-generate-scene">Generate 3D Scene</button>
+            <button class="btn btn-secondary" id="btn-cancel-map">Cancel</button>
           </div>
         </div>
 
@@ -123,24 +128,27 @@
       <h1 id="overlay-title"></h1>
       <p id="status">Loading terrain…</p>
       <div class="keys">
-        <b>Mouse</b><span>look around</span>
-        <b><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></b><span>move (arrow keys work too)</span>
-        <b><kbd>Space</kbd> / <kbd>C</kbd></b><span>up / down while flying</span> 
-        <b><kbd>Shift</kbd></b><span>go faster</span> 
-        <b><kbd>Scroll</kbd></b><span>change fly speed</span> 
-        <b><kbd>F</kbd></b><span>switch between flying and walking</span>
-        <b><kbd>L</kbd> / <kbd>1</kbd>–<kbd>5</kbd></b><span>time of day (dawn → night)</span> 
-        <b><kbd>R</kbd></b><span>weather (clear → clouds → rain → snow)</span> 
-        <b><kbd>G</kbd></b><span>map and places: jump anywhere</span>
-        <b><kbd>B</kbd></b><span>save this view</span>
-        <b><kbd>P</kbd></b><span>save a photo</span>
-        <b><kbd>V</kbd></b><span>record a video, press again to stop</span>
-        <b><kbd>T</kbd></b><span>place names on / off</span>
-        <b><kbd>M</kbd></b><span>sound on / off</span>
-        <b><kbd>O</kbd></b><span>settings</span>
-        <b><kbd>Esc</kbd></b><span>pause</span>
+        <b>Mouse</b><span>look around</span> <b><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></b
+        ><span>move (arrow keys work too)</span> <b><kbd>Space</kbd> / <kbd>C</kbd></b
+        ><span>up / down while flying</span> <b><kbd>Shift</kbd></b
+        ><span>go faster</span> <b><kbd>Scroll</kbd></b
+        ><span>change fly speed</span> <b><kbd>F</kbd></b
+        ><span>switch between flying and walking</span> <b><kbd>L</kbd> / <kbd>1</kbd>–<kbd>5</kbd></b
+        ><span>time of day (dawn → night)</span> <b><kbd>R</kbd></b
+        ><span>weather (clear → clouds → rain → snow)</span> <b><kbd>G</kbd></b
+        ><span>map and places: jump anywhere</span> <b><kbd>B</kbd></b
+        ><span>save this view</span> <b><kbd>P</kbd></b
+        ><span>save a photo</span> <b><kbd>V</kbd></b
+        ><span>record a video, press again to stop</span> <b><kbd>T</kbd></b
+        ><span>place names on / off</span> <b><kbd>M</kbd></b
+        ><span>sound on / off</span> <b><kbd>O</kbd></b
+        ><span>settings</span> <b><kbd>Esc</kbd></b
+        ><span>pause</span>
       </div>
-      <p id="touch-help">Drag anywhere to look around. Use the stick to move, and Up / Down to change height. The Map button takes you straight to a place.</p>
+      <p id="touch-help">
+        Drag anywhere to look around. Use the stick to move, and Up / Down to change height. The Map button takes you
+        straight to a place.
+      </p>
       <div id="start" class="disabled">Loading…</div>
       <div class="overlay-actions" id="overlay-actions" hidden>
         <button class="btn btn-secondary" data-action="map">Map &amp; places</button>
@@ -164,7 +172,13 @@
             <p id="map-tip">Click anywhere to go there</p>
           </div>
           <div class="place-side">
-            <input type="search" class="form-control" id="place-filter" placeholder="Find a place" aria-label="Find a place" />
+            <input
+              type="search"
+              class="form-control"
+              id="place-filter"
+              placeholder="Find a place"
+              aria-label="Find a place"
+            />
             <ul id="place-list"></ul>
             <button class="btn btn-secondary" id="btn-save-view">Save current view</button>
           </div>
@@ -172,39 +186,52 @@
 
         <div id="tab-settings" hidden>
           <h3>Graphics</h3>
-          <label class="setting"><span>Quality<small>Lower this if movement feels choppy</small></span>
+          <label class="setting"
+            ><span>Quality<small>Lower this if movement feels choppy</small></span>
             <select class="form-control" data-setting="quality">
               <option value="low">Low</option>
               <option value="medium">Medium</option>
               <option value="high">High</option>
-            </select></label>
-          <label class="setting"><span>Trees<small>Turning them off helps slow computers</small></span>
-            <input type="checkbox" data-setting="showTrees" /></label>
-          <label class="setting"><span>Field of view</span>
-            <input type="range" min="40" max="100" step="1" data-setting="fov" /><output></output></label>
+            </select></label
+          >
+          <label class="setting"
+            ><span>Trees<small>Turning them off helps slow computers</small></span>
+            <input type="checkbox" data-setting="showTrees"
+          /></label>
+          <label class="setting"
+            ><span>Field of view</span>
+            <input type="range" min="40" max="100" step="1" data-setting="fov" /><output></output
+          ></label>
 
           <h3>Controls</h3>
-          <label class="setting"><span>Look sensitivity</span>
-            <input type="range" min="0.2" max="3" step="0.1" data-setting="sensitivity" /><output></output></label>
-          <label class="setting"><span>Invert vertical look</span>
-            <input type="checkbox" data-setting="invertY" /></label>
-          <label class="setting"><span>Drag to look<small>Keeps the mouse pointer free and shows on-screen buttons</small></span>
-            <input type="checkbox" data-setting="dragLook" /></label>
+          <label class="setting"
+            ><span>Look sensitivity</span>
+            <input type="range" min="0.2" max="3" step="0.1" data-setting="sensitivity" /><output></output
+          ></label>
+          <label class="setting"
+            ><span>Invert vertical look</span> <input type="checkbox" data-setting="invertY"
+          /></label>
+          <label class="setting"
+            ><span>Drag to look<small>Keeps the mouse pointer free and shows on-screen buttons</small></span>
+            <input type="checkbox" data-setting="dragLook"
+          /></label>
 
           <h3>Display</h3>
-          <label class="setting"><span>Units</span>
+          <label class="setting"
+            ><span>Units</span>
             <select class="form-control" data-setting="units">
               <option value="metric">Metric (m, km)</option>
               <option value="imperial">Imperial (ft, mi)</option>
-            </select></label>
-          <label class="setting"><span>Minimap</span>
-            <input type="checkbox" data-setting="showMinimap" /></label>
-          <label class="setting"><span>Place names</span>
-            <input type="checkbox" data-setting="showLabels" /></label>
+            </select></label
+          >
+          <label class="setting"><span>Minimap</span> <input type="checkbox" data-setting="showMinimap" /></label>
+          <label class="setting"><span>Place names</span> <input type="checkbox" data-setting="showLabels" /></label>
 
           <h3>Sound</h3>
-          <label class="setting"><span>Volume</span>
-            <input type="range" min="0" max="1" step="0.05" data-setting="volume" /><output></output></label>
+          <label class="setting"
+            ><span>Volume</span>
+            <input type="range" min="0" max="1" step="0.05" data-setting="volume" /><output></output
+          ></label>
         </div>
       </div>
     </div>
@@ -253,9 +280,10 @@
     <div id="hint"></div>
     <div id="toast"></div>
     <div id="attr">
-      Elevation: AWS Terrain Tiles · Imagery: Esri World Imagery · Tree cover: © ESA WorldCover 2021 · Roads &amp; buildings: © OpenStreetMap
+      Elevation: AWS Terrain Tiles · Imagery: Esri World Imagery · Tree cover: © ESA WorldCover 2021 · Roads &amp;
+      buildings: © OpenStreetMap
     </div>
 
-    <script type="module" src="/src/main.js"></script>
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
