@@ -3,7 +3,7 @@
 Explore real places in 3D, in your browser. Pick any spot on Earth and the app builds a true-to-scale scene from
 elevation, satellite and map data, which you can fly over or walk through.
 
-**Live demo: https://valley.kaditya97.com.np**
+**Live demo: https://world3d.earthiq.org/**
 
 There is no server and there are no API keys: everything runs in the browser, and the scenes you build are stored there.
 
