@@ -1,19 +1,21 @@
 {
   "name": "3d-valley",
-  "private": true,
   "version": "0.1.0",
+  "private": true,
   "description": "Explore real places in 3D in the browser, built from open elevation, satellite and map data",
   "license": "Apache-2.0",
   "author": "Aditya Kushwaha <kaditya9711@gmail.com>",
   "type": "module",
-  "engines": {
-    "node": "^20.19.0 || >=22.12.0"
-  },
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "tsc && vite build",
     "preview": "vite preview",
-    "verify": "node tools/inspect/verify.mjs"
+    "typecheck": "tsc",
+    "lint": "oxlint --deny-warnings",
+    "lint:fix": "oxlint --deny-warnings --fix",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "verify": "node tools/inspect/verify.ts"
   },
   "dependencies": {
     "@ffmpeg/core": "^0.13.0",
@@ -23,7 +25,16 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@types/leaflet": "^1.9.23",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
     "playwright": "^1.66.1",
+    "typescript": "^7.1.2",
     "vite": "^8.4.6"
+  },
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
   }
 }

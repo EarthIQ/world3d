@@ -1,0 +1,24 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import"],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "warn"
+  },
+  "rules": {
+    // stylesheets are imported for their side effect
+    "import/no-unassigned-import": ["warn", { "allow": ["**/*.css"] }],
+    // newer than the ES2022 browsers the build targets
+    "unicorn/no-array-sort": "off",
+    "unicorn/no-array-reverse": "off",
+    // style choices this project makes differently
+    "eslint/no-underscore-dangle": "off",
+    "unicorn/prefer-add-event-listener": "off",
+    "unicorn/consistent-function-scoping": "off"
+  },
+  "env": {
+    "browser": true,
+    "es2024": true
+  },
+  "ignorePatterns": ["dist"]
+}
